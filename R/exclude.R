@@ -111,6 +111,7 @@ atlas_exclude_records <- function(ids, by = ATLAS_EXCLUDE_BY, reason = "", quiet
   file <- atlas_path("occurrences", sprintf("occurrences-%s.tsv.gz", stamp), create = TRUE)
   atlas_write_tsv_gz(kept, file)
   atlas_write_json(atlas_name_merges(kept), atlas_name_merges_path())
+  atlas_write_synonym_merges(kept, manifest$synonymy$sha256 %||% NA_character_)
   taxa <- atlas_add_sites(atlas_taxon_fingerprints(kept), kept)
   atlas_write_json(taxa, atlas_path("occurrences", "taxa-latest.json", create = TRUE))
   in_pull <- atlas_exclude_keys(applied$removed, by)

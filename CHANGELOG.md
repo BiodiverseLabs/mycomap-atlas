@@ -149,6 +149,16 @@ changed and what it means for you.
   every record it renamed (any status or place). `records` and `moved` count
   Atlas's own pull in both kinds of row. Added fields. A rename reaches the next pull
   and the next release; published releases never change.
+- **Synonyms from mycomap.org are one taxon.** Each pull reads .org's synonym
+  list and models records under an earlier name under the name .org files them
+  under now, when that is one species-level taxon; splits stay as they are.
+  On live data about 160 earlier names and 850 records fold, and about 110
+  taxa that were modelled twice become one. Releases carry
+  `occurrences/synonym-merges.json` (earlier name, current name, records, the
+  list's sha256), `GET /api/names/{name}` follows an earlier name to its
+  current one (`renames.json` rows with `source: "org-synonymy"`), and the
+  pull summary gains `synonymy`. Added file and fields; taxon pages under an
+  earlier name are retired with the next release.
 
 ### Maps
 

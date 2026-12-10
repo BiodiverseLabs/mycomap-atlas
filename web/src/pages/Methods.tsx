@@ -291,6 +291,12 @@ export default function Methods() {
                 hashed into a fingerprint, and a model is refitted when the fingerprint changes.
               </p>
               <p>
+                Names are joined before fitting. Spellings of one name (quote marks, spaces, an
+                author citation) are one taxon. So is an earlier name that MycoMap now files under
+                one current name: its records are modelled under the current name. A name MycoMap
+                splits between two species stays as it is.
+              </p>
+              <p>
                 Exact coordinates never leave the machines that fit the models. Anything drawn on
                 this site is aggregated to 0.1° cells, and anything published is 1 km or coarser.
                 That floor is the same for every taxon: none is hidden or drawn coarser. A record

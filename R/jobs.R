@@ -284,6 +284,12 @@ atlas_plan_job <- function(store = atlas_store(), grid = "draft", algorithms = "
                               since = atlas_json_string(base$pull$pulled_at) %||% NA_character_),
     error = function(e) stats::setNames(character(), character())
   )
+  # And taxa a fold by MycoMap synonymy joined that the base release's pull
+  # did not (R/synonymy.R). Also only a reason.
+  reasons <- atlas_join_reasons(reasons, tryCatch(
+    atlas_synonymy_reasons(occurrences, base$pull$synonymy$joined),
+    error = function(e) stats::setNames(character(), character())
+  ))
   tasks <- list()
   retire <- list()
   for (algorithm in algorithms) {
@@ -342,7 +348,7 @@ atlas_plan_job <- function(store = atlas_store(), grid = "draft", algorithms = "
   }
 
   public_paths <- c("occurrences/taxa-latest.json", "occurrences/name-merges.json",
-                    "occurrences/renames.json",
+                    "occurrences/synonym-merges.json", "occurrences/renames.json",
                     "public/pull.json", "public/cells.tsv.gz", "public/regions.tsv.gz",
                     "public/unvalidated.tsv.gz")
   public <- atlas_file_entries(public_paths[file.exists(file.path(atlas_data_dir(), public_paths))])

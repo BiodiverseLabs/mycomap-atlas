@@ -595,7 +595,7 @@
             "$ref": "#/components/responses/TooManyRequests"
           }
         },
-        "description": "A taxon page or citation made under a name Atlas no longer uses still leads somewhere. The answer is the name itself when it is current; the current name it is another spelling of (punctuation and case only); or the name its records were renamed to, found by comparing each full pull with the one before by record id. 404 when none applies."
+        "description": "A taxon page or citation made under a name Atlas no longer uses still leads somewhere. The answer is the name itself when it is current; the current name it is another spelling of (punctuation and case only); or the name its records were renamed to or are modelled under now, from mycomap.org's name-change log and synonym list, or else found by comparing each full pull with the one before by record id. 404 when none applies."
       }
     },
     "/api/taxa/{name}": {

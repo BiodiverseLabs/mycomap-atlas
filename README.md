@@ -1179,6 +1179,51 @@ reason, "refit: name merged (org change 812)", in the plan's output and in
 record set, and the fingerprint covers the name. Frozen releases never change;
 a rename reaches the next pull and the next release.
 
+### Synonyms from mycomap.org
+
+.org keeps a synonym list: earlier names, every writing of each, and the name
+its records belong under now. A synonym that renamed no record never reaches
+the name-change log, so before this Atlas could model one taxon twice: on
+live .org on 2026-12-10, 849 green records sat under 163 retired names, and
+for 109 of them the current name had records too (*Amanita* sp.
+'multisquamosa-01', 106 records, beside *Amanita* sp. 'subvelatipes', 18).
+Each pull now reads the list (`GET https://mycomap.org/api/species/synonymy`,
+public) and models a record under an earlier name under its current name
+(`R/synonymy.R`):
+
+- only one to one: an earlier name whose current names are more than one
+  taxon (a split, such as *Inocybe* "sp-IN23" to *Inocybe cervicolor* and
+  *Inosperma* sp. 'IN05') stays as it is;
+- only species level: both names must be ones Atlas models, so nothing folds
+  onto a genus;
+- a record matches any writing of the earlier name, since Atlas's own
+  spelling rule does not join *Amanita* "multisquamosa-01" and *Amanita* sp.
+  'multisquamosa-01';
+- the current name is written as the pull's own records of it write it.
+
+The fold is made when the pull is made, never when a pull is read, so a pull
+means what it meant the day it was made. The list it used is kept beside it
+(`occurrences/org-synonymy.json`, and a copy in the pull's raw directory), and
+its manifest records the list's sha256, when it was read, how many entries it
+could use and why the rest were not, and each earlier name it joined. A folded
+record keeps its own spelling in `original_name` and the current name in
+`synonymy_name`. Releases carry `occurrences/synonym-merges.json`: each earlier
+name, the name it is modelled under, its records and the list's sha256. The
+spelling merges in `name-merges.json` leave folds out. Each earlier name also
+goes into `renames.json` as `source: "org-synonymy"`, after the log's rows and
+ahead of guesses, so an old link finds the current name. A taxon a fold joined
+since the base release's pull is planned with the reason "refit: names joined
+by MycoMap synonymy".
+
+Reading the list never fails a pull: one request with a timeout. A failed
+read, an answer that is not the list, or one with fewer than half the held
+list's names keeps the held list; with none held, nothing is folded. Either
+way the pull's QA report says so under `synonymy` (a warning, never a stop).
+`ATLAS_SYNONYMY_URL` names another address, and `off` reads nothing; the test
+suite runs with it off. An incremental pull (`--since`) is written as a pull
+of its own and never combined with an earlier one, so it folds its own
+records by the same rule.
+
 ### Coordinates
 
 Exact coordinates stay inside Atlas's own private compute and storage: the

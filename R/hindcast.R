@@ -76,6 +76,9 @@ atlas_record_named <- function(occurrences) {
   # record name goes there too, with the same spelling merges.
   out$scientific_name <- name[species]
   out$original_name <- name[species]
+  # A fold by MycoMap synonymy (R/synonymy.R) was made to the sequence name;
+  # the record name stands as .org wrote it.
+  out[[ATLAS_SYNONYMY_FIELD]] <- NULL
   out <- atlas_canonicalise_occurrences(out)
   rownames(out) <- NULL
   list(occurrences = out, counts = list(records_in_pull = nrow(occurrences), records_kept = nrow(out),

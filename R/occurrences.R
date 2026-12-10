@@ -416,6 +416,15 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
   rownames(occurrences) <- NULL
   atlas_check_occurrences(occurrences)
   occurrences <- atlas_canonicalise_occurrences(occurrences)
+  # MycoMap synonymy (R/synonymy.R): a record under an earlier name is
+  # modelled under the name .org files it under now. Read once, here, and
+  # kept beside the pull; a failed read keeps the held list, and never fails
+  # the pull. An incremental (--since) pull folds its own records the same
+  # way: it is written as a pull of its own, never combined with an older one.
+  synonymy <- atlas_pull_synonymy(quiet = quiet)
+  synonymy_built <- atlas_synonymy_map(synonymy$snapshot$names)
+  occurrences <- atlas_apply_synonymy(occurrences, synonymy_built$map)
+  if (!is.null(synonymy$snapshot)) file.copy(atlas_synonymy_path(), file.path(raw_dir, "org-synonymy.json"))
   # The box's drop list (R/exclude.R): rows Atlas leaves out of every pull,
   # before anything is fingerprinted, merged or written.
   excluded <- atlas_apply_exclusions(occurrences)
@@ -442,6 +451,7 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     list(skipped = "not a full pull")
   }
   atlas_write_json(atlas_name_merges(occurrences), atlas_name_merges_path())
+  atlas_write_synonym_merges(occurrences, synonymy$info$sha256)
   # Only a full pull can say a name is gone; read before this pull replaces
   # the previous one.
   if (is.null(since) && !is.finite(max_rows)) atlas_record_renames(occurrences, quiet = quiet)
@@ -470,6 +480,9 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     kingdom_left_out = left_out$info,
     # MO records left out by place, and why (atlas_mo_left_out).
     mo_left_out = mo_left_out,
+    # The MycoMap synonymy list this pull folded by (its sha256), and what it
+    # joined (R/synonymy.R).
+    synonymy = atlas_synonymy_manifest(synonymy$info, synonymy_built, occurrences),
     # Every step from .org's observations to these records, as counts.
     waterfall = waterfall,
     file = basename(combined),
@@ -511,6 +524,8 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
   })
   if (is.null(since) && !is.finite(max_rows)) {
     atlas_record_org_renames(occurrences, quiet = quiet)
+    # Then the synonymy's folds, after the log's renames and ahead of guesses.
+    atlas_record_synonymy_renames(occurrences, quiet = quiet)
   }
   # The pull's QA report (R/qa.R), after its privacy list: one that cannot be
   # made is written as a stop of its own, so it never passes unseen.
