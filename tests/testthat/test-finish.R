@@ -121,6 +121,46 @@ test_that("finishing builds the combined map of a taxon's strong maps, which no 
                     vapply(finished$files, `[[`, "", "path")))
 })
 
+# A strong map's full-extent rasters as a fit keeps them (R/fullextent.R):
+# its map's values carried over a grid wider than the map.
+northwest_full <- function(algorithm, fill) {
+  full <- terra::rast(xmin = -2.8e6, xmax = -0.8e6, ymin = -3e5, ymax = 2.1e6, resolution = 5000, crs = ATLAS_CRS)
+  terra::values(full) <- fill(full)
+  paths <- atlas_model_path("Taxon A", "draft", c(".full.tif", ".full.di.tif"), algorithm)
+  terra::writeRaster(full, paths[[1]], overwrite = TRUE)
+  terra::values(full) <- 0
+  terra::writeRaster(full, paths[[2]], overwrite = TRUE)
+}
+
+test_that("finishing gives a combined map its full view, from its strong members' full rasters", {
+  skip_if_not_installed("terra")
+  store <- fresh_store()
+  boss <- machine()
+  release <- on_machine(boss, {
+    orchestrator_data(synthetic_occurrences(c("Taxon A" = 25)))
+    northwest_model()
+    metrics <- jsonlite::fromJSON(atlas_model_path("Taxon A", "draft", ".json"), simplifyVector = FALSE)
+    metrics$auc_mean <- 0.7
+    atlas_write_json(metrics, atlas_model_path("Taxon A", "draft", ".json"))
+    second_northwest_model()
+    northwest_full("maxnet", function(r) terra::xFromCell(r, seq_len(terra::ncell(r))))
+    northwest_full("rf", function(r) -terra::yFromCell(r, seq_len(terra::ncell(r))))
+    atlas_publish_release(store, quiet = TRUE)
+  })
+  record <- on_machine(machine(), atlas_finish_release_work(store, release$id, quiet = TRUE, trim = no_trim))
+  expect_true("models/draft/ensemble/taxon-a.full.png" %in% vapply(record$files, `[[`, "", "path"))
+  finished <- on_machine(boss, atlas_apply_finish(store, release$id, quiet = TRUE))
+  expect_true("models/draft/ensemble/taxon-a.full.png" %in% vapply(finished$files, `[[`, "", "path"))
+  # The JSON the API serves names it, with the md5 the site versions it by.
+  on_machine(machine(), {
+    atlas_pull_release(store, rasters = FALSE, quiet = TRUE)
+    combined <- jsonlite::fromJSON(atlas_ensemble_path("Taxon A", "draft", ".json"), simplifyVector = FALSE)
+    expect_equal(combined$full_map$md5,
+                 unname(tools::md5sum(atlas_ensemble_path("Taxon A", "draft", ".full.png"))))
+    expect_lt(combined$full_map$bounds$west, combined$bounds$west)
+  })
+})
+
 test_that("a combined map a taxon no longer qualifies for leaves the finished release", {
   skip_if_not_installed("terra")
   setup <- published()

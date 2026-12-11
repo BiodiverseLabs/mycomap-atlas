@@ -1147,7 +1147,7 @@
         ],
         "operationId": "getTaxonEnsemble",
         "summary": "A taxon's ensemble of its passing models",
-        "description": "Each model that passed its null test is ranked over the ground inside its own area of applicability, and the ranks are averaged, weighted by blocked AUC above 0.5. Lists the members and their weights, how much of the ground some member knows, and how much the members disagree. Absent when fewer than two models passed.",
+        "description": "Each model that passed its null test is ranked over the ground inside its own area of applicability, and the ranks are averaged, weighted by blocked AUC above 0.5. Lists the members and their weights, how much of the ground some member knows, and how much the members disagree. Absent when fewer than two models passed. When this site publishes full views and every member has one, full_map describes the combined map's full view (ensemble.png?view=full).",
         "parameters": [
           {
             "$ref": "#/components/parameters/name"
@@ -1197,7 +1197,7 @@
         ],
         "operationId": "getTaxonEnsembleMap",
         "summary": "A taxon's ensemble map, or where its members disagree, as an image",
-        "description": "A PNG in web-map coordinates at the bounds the ensemble route gives. layer=map is the ensemble, coloured by rank, darkest green highest; ground no member knows is hatched grey. layer=disagreement runs from clear, where the members agree, to brown, where they rank a place at opposite ends.",
+        "description": "A PNG in web-map coordinates at the bounds the ensemble route gives. layer=map is the ensemble, coloured by rank, darkest green highest; ground no member knows is hatched grey. layer=disagreement runs from clear, where the members agree, to brown, where they rank a place at opposite ends. view=full is the combined map's full view, laid over the ensemble's full_map.bounds: the combined map itself inside the ground it covers, and beyond it each member's full view placed on that member's own scale and weighted as here, hatched where no member's area of applicability holds the place. Potential, not range.",
         "parameters": [
           {
             "$ref": "#/components/parameters/name"
@@ -1217,6 +1217,20 @@
                 "disagreement"
               ],
               "default": "map"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "accessible (default): the combined map within 500 km of the taxon's records. full: its full-extent view, when this site publishes full views; layer=map only. 404 for a combined map without one (built before full views, or a member has none), and for every combined map while the site does not publish them.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "accessible",
+                "full"
+              ],
+              "default": "accessible"
             }
           }
         ],
@@ -1250,13 +1264,13 @@
             }
           },
           "400": {
-            "description": "Unknown layer. The body is empty."
+            "description": "Unknown layer or view, or view=full with layer=disagreement. The body is empty."
           },
           "401": {
             "$ref": "#/components/responses/InvalidToken"
           },
           "404": {
-            "description": "No ensemble for this taxon. The body is empty."
+            "description": "No ensemble for this taxon, or no full view of it (view=full). The body is empty."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -2430,6 +2444,10 @@
                 }
               }
             }
+          },
+          "fullView": {
+            "type": "boolean",
+            "description": "Whether this site publishes full-extent views (map.png?view=full, ensemble.png?view=full, full_map). Absent before the first pull."
           }
         }
       },
@@ -3883,6 +3901,10 @@
                 },
                 "md5": {
                   "type": "string"
+                },
+                "full_md5": {
+                  "type": "string",
+                  "description": "MD5 of the member's full-extent raster, for a member that has one."
                 }
               }
             }
@@ -3920,6 +3942,47 @@
           "built_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "full_map": {
+            "type": "object",
+            "description": "The combined map's full-extent view (ensemble.png?view=full), built when every member has a full view. Absent for combined maps built before full views, when a member has none, and while this site does not publish full views. Inside the ground the combined map covers it equals the combined map; beyond it each member places a cell on its own in-area rank scale and the members are weighted as in the combined map. Potential, not range.",
+            "properties": {
+              "map": {
+                "type": "string",
+                "description": "File name of the full-view PNG."
+              },
+              "bounds": {
+                "$ref": "#/components/schemas/ModelBounds"
+              },
+              "width": {
+                "type": "integer",
+                "description": "Width of the PNG in pixels."
+              },
+              "height": {
+                "type": "integer",
+                "description": "Height of the PNG in pixels."
+              },
+              "md5": {
+                "type": "string",
+                "description": "MD5 of the PNG: version its URL with v=<md5>."
+              },
+              "cells": {
+                "type": "integer",
+                "description": "Cells the full view covers."
+              },
+              "beyond_reach": {
+                "type": "integer",
+                "description": "Of those, cells beyond the ground the combined map covers."
+              },
+              "beyond_reach_ranked": {
+                "type": "integer",
+                "description": "Cells beyond it that are coloured: inside some member's area of applicability."
+              },
+              "seconds": {
+                "type": "number",
+                "description": "Time the full view took to build and draw."
+              }
+            }
           }
         }
       },

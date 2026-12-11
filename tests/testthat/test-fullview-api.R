@@ -2,7 +2,10 @@
 # map within 500 km of the records, and a strong map's full-extent view
 # (R/fullextent.R), which the taxon page's toggle asks for with view=full.
 # The full view is published only when the box sets ATLAS_FULL_VIEW=on
-# (atlas_full_view_on); until then the API neither lists nor serves it.
+# (atlas_full_view_on); until then the API neither lists nor serves it. A
+# combined map's full view (R/ensemble.R) follows the same switch, on
+# ensemble.png?view=full, which mycomap.org's species tab asks for by
+# full_map.md5 (speciesAtlas.ts ensembleFullOverlay).
 
 test_that("a view names the file it draws, and anything else is refused", {
   expect_equal(atlas_map_view_extension(NULL), ".png")
@@ -76,5 +79,90 @@ test_that("with the full view off, as by default, nothing offers or serves it", 
       # The default map is untouched.
       expect_match(call_api(api, "/api/taxa/Strong%20one/map.png")$body, "the default map", fixed = TRUE)
     })
+  })
+})
+
+# A combined map with a full view, and one built before full views, as
+# stand-in files.
+ensemble_full_fixture <- function() {
+  for (taxon in c("Combined one", "Combined old")) {
+    for (ext in c(".png", ".disagreement.png")) {
+      path <- atlas_ensemble_path(taxon, "draft", ext)
+      dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+      writeLines(paste("the combined", ext), path)
+    }
+    atlas_write_json(c(list(taxon = taxon, members = list(), bounds = list(south = 40, west = -90, north = 50, east = -80)),
+                       if (taxon == "Combined one") list(full_map = list(
+                         map = "combined-one.full.png", md5 = "0123456789abcdef0123456789abcdef", width = 800, height = 600,
+                         bounds = list(south = 14, west = -170, north = 72, east = -52)))),
+                     atlas_ensemble_path(taxon, "draft", ".json"))
+  }
+  writeLines("COMBINED-FULL-VIEW", atlas_ensemble_path("Combined one", "draft", ".full.png"))
+}
+
+test_that("with the full view on, a combined map names its full view and the ensemble image serves it", {
+  with_data_dir({
+    ensemble_full_fixture()
+    env <- c(ATLAS_DATA_DIR = atlas_data_dir(), ATLAS_FULL_VIEW = "on")
+    with_env(env, {
+      api <- test_api(env)
+      combined <- jsonlite::fromJSON(call_api(api, "/api/taxa/Combined%20one/ensemble")$body)
+      expect_equal(combined$full_map$bounds$west, -170)
+      expect_equal(combined$full_map$md5, "0123456789abcdef0123456789abcdef")
+      expect_equal(combined$full_map$width, 800)
+      full <- call_api(api, "/api/taxa/Combined%20one/ensemble.png",
+                       query = "view=full&v=0123456789abcdef0123456789abcdef")
+      expect_equal(full$status, 200L)
+      expect_match(full$body, "COMBINED-FULL-VIEW", fixed = TRUE)
+      # The default and the disagreement layer are as they were.
+      expect_match(call_api(api, "/api/taxa/Combined%20one/ensemble.png")$body, "the combined .png", fixed = TRUE)
+      expect_match(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "view=accessible")$body,
+                   "the combined .png", fixed = TRUE)
+      expect_match(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "layer=disagreement")$body,
+                   "the combined .disagreement.png", fixed = TRUE)
+      # Built before full views: none, and the page says so.
+      old <- call_api(api, "/api/taxa/Combined%20old/ensemble.png", query = "view=full")
+      expect_equal(old$status, 404L)
+      expect_match(old$body, "drawn only when every member has one", fixed = TRUE)
+      expect_null(jsonlite::fromJSON(call_api(api, "/api/taxa/Combined%20old/ensemble")$body)$full_map)
+      # No combined map at all.
+      expect_equal(call_api(api, "/api/taxa/Nobody/ensemble.png", query = "view=full")$status, 404L)
+      # Unknown views, and a full view of the disagreement layer, are refused.
+      expect_equal(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "view=sideways")$status, 400L)
+      expect_equal(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "layer=disagreement&view=full")$status,
+                   400L)
+    })
+  })
+})
+
+test_that("with the full view off, a combined map neither names nor serves its full view", {
+  with_data_dir({
+    ensemble_full_fixture()
+    env <- c(ATLAS_DATA_DIR = atlas_data_dir(), ATLAS_FULL_VIEW = "")
+    with_env(env, {
+      api <- test_api(env)
+      full <- call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "view=full")
+      expect_equal(full$status, 404L)
+      expect_match(full$body, "not published on this site yet", fixed = TRUE)
+      expect_false(grepl("COMBINED-FULL-VIEW", full$body, fixed = TRUE))
+      combined <- jsonlite::fromJSON(call_api(api, "/api/taxa/Combined%20one/ensemble")$body)
+      expect_null(combined$full_map)
+      expect_equal(combined$bounds$west, -90)
+      expect_match(call_api(api, "/api/taxa/Combined%20one/ensemble.png")$body, "the combined .png", fixed = TRUE)
+    })
+  })
+})
+
+test_that("the status says whether full views are published, so a taxon page knows to offer the toggle", {
+  with_data_dir({
+    atlas_write_json(list(pulled_at = "2026-12-10T00:00:00Z", records = 10, taxa = 1, fingerprint = "f"),
+                     atlas_path("occurrences", "latest.json"))
+    for (flag in c("on", "")) {
+      env <- c(ATLAS_DATA_DIR = atlas_data_dir(), ATLAS_FULL_VIEW = flag)
+      with_env(env, {
+        status <- jsonlite::fromJSON(call_api(test_api(env), "/api/status")$body)
+        expect_identical(status$fullView, identical(flag, "on"))
+      })
+    }
   })
 })

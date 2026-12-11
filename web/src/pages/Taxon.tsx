@@ -11,7 +11,7 @@ import { ShareMap } from "@/components/ShareMap";
 import { sparseFailedNote } from "@/lib/sparseSkill";
 import { gradeNote, gradeVerdict, isFaint, mapGrade } from "@/lib/grade";
 import { reachedFromNote, renamedTaxonPath } from "@/lib/renamed";
-import { hasFullView, mapOverlay, openingView, type MapView } from "@/lib/mapView";
+import { fullGround, hasFullView, mapOverlay, openingView, showsGroundToggle, type MapView } from "@/lib/mapView";
 import { NOT_YET_VALIDATED_HELP, notYetValidatedLine } from "@/lib/unvalidated";
 import { NEW_FINDS_HELP, newFindsLine } from "@/lib/tracker";
 import { useFullscreen } from "@/components/Fullscreen";
@@ -195,7 +195,8 @@ function AboutTheseMaps({ name }: { name: string }) {
 /**
  * The taxon's passing models as one map, or where they disagree. Each model
  * is ranked over the ground it knows, and the ranks are averaged, weighted by
- * how far each model's blocked AUC is above chance.
+ * how far each model's blocked AUC is above chance. It follows the page's
+ * ground: the combined map's full view where it has one (Steve, 2026-12-10).
  */
 function EnsembleMap({
   name,
@@ -203,17 +204,25 @@ function EnsembleMap({
   points,
   view,
   group,
+  ground,
 }: {
   name: string;
   ensemble: Ensemble;
   points: Cell[];
   view: Bounds | null;
   group: MutableRefObject<MapGroup>;
+  /** Which ground the taxon's maps show: one choice for all of them. */
+  ground: MapView;
 }) {
   const [layer, setLayer] = useState<"map" | "disagreement">("map");
   const busiest = points.reduce((most, cell) => Math.max(most, cell.records), 1);
-  const b = ensemble.bounds;
-  const overlay: Bounds | null = b ? [[b.south, b.west], [b.north, b.east]] : null;
+  // Where the members disagree is drawn within their reach only.
+  const drawn = mapOverlay(ensemble, layer === "map" ? ground : "accessible");
+  const overlay: Bounds | null = drawn?.bounds ?? null;
+  const full = drawn?.view === "full";
+  const url = full
+    ? ensembleMapUrl(name, "map", ensemble.full_map?.md5, "full")
+    : ensembleMapUrl(name, layer, ensemble.built_at);
   const members = ensemble.members
     .map((m) => `${ALGORITHM_LABELS[m.algorithm]} (weight ${m.weight.toFixed(2)})`)
     .join(", ");
@@ -254,7 +263,9 @@ function EnsembleMap({
           />
           {overlay && (
             <ImageOverlay
-              url={ensembleMapUrl(name, layer, ensemble.built_at)}
+              // A new image, not the old one stretched to new bounds.
+              key={`${layer}:${drawn?.view}`}
+              url={url}
               bounds={overlay}
               opacity={layer === "map" ? defaultStrength(false, ensemble.map_strength) / 100 : 0.85}
             />
@@ -269,6 +280,18 @@ function EnsembleMap({
             />
           ))}
         </MapContainer>
+        {ground === "full" && (
+          <MapNotes
+            notes={[
+              full &&
+                "Potential, not range: beyond 500 km, colour marks ground whose conditions resemble the places it was found, hatched where no model knows the conditions. The models cannot tell ground nobody searched from ground searched without a find.",
+              layer === "map" &&
+                !hasFullView(ensemble) &&
+                "Not drawn beyond 500 km yet: the combined map gets its full view once every model in it has one.",
+              layer === "disagreement" && "Where the models disagree is drawn within 500 km of the records only.",
+            ]}
+          />
+        )}
       </div>
       <CardContent className="px-4 py-3 text-xs text-muted-foreground">
         {layer === "map" ? (
@@ -281,6 +304,25 @@ function EnsembleMap({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Lines laid over the foot of a map, one above another, so two never cover
+ * each other (a weak map's grade and its full view's note, say). Falsy
+ * entries are skipped.
+ */
+function MapNotes({ notes }: { notes: (string | false | null | undefined)[] }) {
+  const shown = notes.filter((n): n is string => Boolean(n));
+  if (shown.length === 0) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[500] mx-auto flex max-w-[90%] w-fit flex-col items-center gap-1">
+      {shown.map((note) => (
+        <div key={note} className="rounded-md bg-white/90 px-3 py-1 text-center text-xs text-muted-foreground shadow">
+          {note}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -367,6 +409,7 @@ function ModelMap({
   onToggle,
   ground,
   onGround,
+  groundToggle,
 }: {
   name: string;
   algorithm: Algorithm;
@@ -384,6 +427,8 @@ function ModelMap({
   /** Which ground the taxon's maps show: one choice for all of them. */
   ground: MapView;
   onGround: (next: MapView) => void;
+  /** Whether the page offers the two grounds (lib/mapView.ts showsGroundToggle). */
+  groundToggle: boolean;
 }) {
   const busiest = points.reduce((most, cell) => Math.max(most, cell.records), 1);
   const layer = mapOverlay(model, ground);
@@ -467,7 +512,7 @@ function ModelMap({
           </span>
         </div>
       </CardHeader>
-      {screen.full && hasFullView(model) && <GroundToggle ground={ground} onGround={onGround} bar />}
+      {screen.full && groundToggle && <GroundToggle ground={ground} onGround={onGround} bar />}
       <div
         className={`relative ${screen.full ? "min-h-0 flex-1" : expanded ? "h-[70vh] min-h-[420px]" : "h-[380px]"}`}
       >
@@ -505,25 +550,24 @@ function ModelMap({
             />
           ))}
         </MapContainer>
-        {failed && !model?.map_withheld && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[500] mx-auto max-w-[90%] w-fit rounded-md bg-white/90 px-3 py-1 text-center text-xs text-muted-foreground shadow">
-            {algorithm === "esm" && (model?.presences ?? presences ?? 0) < SPARSE_BELOW
-              ? sparseFailedNote(model?.presences ?? presences ?? 0)
-              : gradeNote(grade)}
-          </div>
-        )}
-        {layer?.view === "full" && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[500] mx-auto max-w-[90%] w-fit rounded-md bg-white/90 px-3 py-1 text-center text-xs text-muted-foreground shadow">
-            Potential, not range: beyond 500 km, colour marks ground whose conditions resemble the
-            places it was found, hatched where they do not. The model cannot tell ground nobody
-            searched from ground searched without a find.
-          </div>
-        )}
-        {ground === "full" && model && !model.map_withheld && !hasFullView(model) && !failed && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[500] mx-auto max-w-[90%] w-fit rounded-md bg-white/90 px-3 py-1 text-center text-xs text-muted-foreground shadow">
-            Not drawn beyond 500 km yet: this map gets its full view at its next fit.
-          </div>
-        )}
+        <MapNotes
+          notes={[
+            failed &&
+              !model?.map_withheld &&
+              (algorithm === "esm" && (model?.presences ?? presences ?? 0) < SPARSE_BELOW
+                ? sparseFailedNote(model?.presences ?? presences ?? 0)
+                : gradeNote(grade)),
+            layer?.view === "full" &&
+              "Potential, not range: beyond 500 km, colour marks ground whose conditions resemble the places it was found, hatched where they do not. The model cannot tell ground nobody searched from ground searched without a find.",
+            // A weak map gets a full view too (2026-11-19); one fitted before then, or a strong one fitted before full views, has none yet.
+            ground === "full" &&
+              model &&
+              !model.map_withheld &&
+              !hasFullView(model) &&
+              grade !== "failed" &&
+              "Not drawn beyond 500 km yet: this map gets its full view at its next fit.",
+          ]}
+        />
         {model?.map_withheld && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[500] mx-auto max-w-[90%] w-fit rounded-md bg-white/90 px-3 py-1 text-center text-xs text-muted-foreground shadow">
             Not drawn yet: maps from 3 or 4 sites used to be shown only when they passed a test
@@ -793,13 +837,23 @@ export default function Taxon() {
   // Which ground the maps show, for all of them at once; the full view opens
   // on the whole of it, and going back opens on the collections again.
   const [ground, setGround] = useState<MapView>("accessible");
-  const fullExtent = ALGORITHMS.map((a) => models[a]).find(hasFullView)?.full_map?.bounds;
+  const status = useQuery({ queryKey: ["status"], queryFn: getStatus });
+  const fullExtent = fullGround([...shown.map((a) => models[a]), ensemble.data]);
+  // The toggle shows whenever a drawn map that did not fail is on the page
+  // and the site publishes full views; a map without one says so.
+  const groundToggle = showsGroundToggle(
+    [
+      ...shown.map((a) => {
+        const m = models[a];
+        return { drawn: Boolean(m?.bounds && !m.map_withheld), failed: mapGrade(m) === "failed", full: hasFullView(m) };
+      }),
+      ...(ensemble.data ? [{ drawn: Boolean(ensemble.data.bounds), failed: false, full: hasFullView(ensemble.data) }] : []),
+    ],
+    status.data?.fullView === true,
+  );
   const chooseGround = (next: MapView) => {
     setGround(next);
-    const target: Bounds | null =
-      next === "full" && fullExtent
-        ? [[fullExtent.south, fullExtent.west], [fullExtent.north, fullExtent.east]]
-        : opening;
+    const target: Bounds | null = next === "full" && fullExtent ? fullExtent : opening;
     if (!target) return;
     group.current.syncing = true;
     for (const map of group.current.maps.values()) map.fitBounds(target, { animate: false });
@@ -935,6 +989,7 @@ export default function Taxon() {
                   points={points}
                   view={opening}
                   group={group}
+                  ground={ground}
                 />
               </section>
             )}
@@ -972,7 +1027,7 @@ export default function Taxon() {
                       </button>
                     </div>
                   )}
-                  {fullExtent && <GroundToggle ground={ground} onGround={chooseGround} />}
+                  {groundToggle && <GroundToggle ground={ground} onGround={chooseGround} />}
                   <Legend />
                 </div>
               </div>
@@ -994,6 +1049,7 @@ export default function Taxon() {
                     onToggle={() => show(expanded === algorithm ? null : algorithm)}
                     ground={ground}
                     onGround={chooseGround}
+                    groundToggle={groundToggle}
                   />
                 ))}
               </div>
@@ -1018,8 +1074,9 @@ export default function Taxon() {
                 maps move together; expand one to see it across all three panels. Each map is coloured by rank within its own ground: the darkest
                 green is the tenth of the area that model rates highest, so the three can be compared
                 directly even though their raw scores run on different scales. Colour stops 500 km
-                from the nearest record, the ground the model was fitted on. A strong map can also
-                show everywhere conditions resemble the places the taxon was found: that is
+                from the nearest record, the ground the model was fitted on. A strong or weak map,
+                and the combined map, can also show everywhere conditions resemble the places the
+                taxon was found: that is
                 potential, not range, because beyond its reach the model cannot tell ground nobody
                 surveyed from ground searched without a find.
               </p>

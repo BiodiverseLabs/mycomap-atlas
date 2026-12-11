@@ -94,7 +94,7 @@ test_that("a strong map gets a full view and an untested one none, unless a refi
   expect_equal(strong$metrics$grade, "strong")
 })
 
-test_that("nothing downstream reads a full-extent file: index, prior, combined maps, counts and redraws", {
+test_that("nothing downstream reads a full-extent file: index, prior, combined maps, sitemap, counts and redraws", {
   skip_if_not_installed("terra")
   with_data_dir({
     write_model("Eastern agreed", "maxnet", here_raster("east"))
@@ -105,9 +105,13 @@ test_that("nothing downstream reads a full-extent file: index, prior, combined m
       atlas_build_ensembles("draft", force = TRUE, quiet = TRUE)
       index <- atlas_read_here_index("draft")
       prior <- file.path(atlas_prior_dir("draft"), c("ranks.tsv.gz", "taxa.tsv", "grid.json"))
+      combined <- atlas_path("models", "draft", "ensemble", paste0("eastern-agreed", c(".tif", ".png", ".disagreement.png")))
+      stored <- jsonlite::fromJSON(atlas_ensemble_path("Eastern agreed", "draft", ".json"), simplifyVector = FALSE)
       list(index = index[c("models", "start", "model", "rank")],
            prior = vapply(prior, atlas_sha256, ""),
-           ensemble = atlas_sha256(atlas_path("models", "draft", "ensemble", "eastern-agreed.tif")))
+           ensemble = vapply(combined, atlas_sha256, ""),
+           ensemble_bounds = stored[c("bounds", "map", "known_share", "disagreement_mean")],
+           sitemap = atlas_sitemap_taxa(atlas_model_index("draft")))
     }
     before <- built()
     # Full-extent files with values no default map has, beside every map.
@@ -121,6 +125,9 @@ test_that("nothing downstream reads a full-extent file: index, prior, combined m
       writeLines("not a map", paths[[3]])
     }
     expect_identical(built(), before)
+    # Only the combined map's own full view reads them (R/ensemble.R): drawn
+    # beside it, while its default files, bounds and scores stay as they were.
+    expect_true(file.exists(atlas_ensemble_path("Eastern agreed", "draft", ".full.png")))
     # The count by state and the redraw do not take them for maps.
     expect_false(any(grepl("full|[.]di[.]", atlas_model_map_rasters("draft"))))
     expect_length(atlas_model_map_rasters("draft"), 3L)

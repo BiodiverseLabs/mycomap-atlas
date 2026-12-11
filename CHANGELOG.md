@@ -32,6 +32,22 @@ changed and what it means for you.
   without a find. 404 for a model without one (failed maps, and maps fitted
   before full views), and for every model until the site publishes full
   views; 400 for an unknown view. Added parameter.
+- **`GET /api/taxa/{name}/ensemble.png`** gains `view`: `accessible` (the
+  default, unchanged) or `full`, the combined map's full view, to lay over
+  the ensemble's `full_map.bounds`. Inside the ground the combined map
+  covers it is that map exactly; beyond it each model places a place on its
+  own in-area scale, as its own full view does, with the combined map's
+  weights, hatched where no model knows the conditions. Potential, not
+  range. `layer=map` only (400 with `layer=disagreement`); 404 for a combined
+  map without one and while the site does not publish full views; 400 for
+  an unknown view. Added parameter.
+- **`GET /api/taxa/{name}/ensemble`** gains `full_map` (`map`, `bounds`,
+  `width`, `height`, `md5`, cell counts) when every model in the combined
+  map has a full view, and each member may carry `full_md5`. Version the
+  picture's URL with `v=<md5>`. Absent while the site does not publish full
+  views. Added fields.
+- **`GET /api/status`** gains `fullView`: whether this site publishes full
+  views. Added field.
 - **`GET /api/taxa/{name}/model`** gains `full_map` on strong and weak
   models: the full view's bounds, its cells and how many lie beyond reach. A
   weak model's has no `raster` or `dissimilarity`. Absent for failed models,
@@ -162,6 +178,13 @@ changed and what it means for you.
 
 ### Maps
 
+- **Combined maps get a full view** (Steve, 2026-12-10), built when a
+  release is finished, from its strong models' full views; a combined map
+  whose models do not all have one yet gets none. The current release is
+  finished again under this rule (finishing version 7), which refits
+  nothing. Taxon pages offer "Everywhere conditions resemble its known
+  sites" for the combined map too, and whenever a drawn map that did not
+  fail is on the page; a map without a full view yet says so.
 - **Maps are drawn in whole 50 km blocks.** A block is drawn only when its
   whole 50 km square, on one fixed grid shared by every map, lies inside the
   accessible area. Edges are stepped and pull in by up to about 70 km; the map
