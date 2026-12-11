@@ -390,6 +390,9 @@ test_that("a versioned ensemble image is kept for good, like a versioned map", {
   expect_equal(atlas_cache_control("/api/taxa/A/ensemble.png", "layer=map&v=2026"),
                "public, max-age=31536000, immutable")
   expect_equal(atlas_cache_control("/api/taxa/A/ensemble.png", "layer=map"), "public, max-age=300")
+  # A combined map's full view is versioned by its md5, and kept as well.
+  expect_equal(atlas_cache_control("/api/taxa/A/ensemble.png", "view=full&v=0123abcd"),
+               "public, max-age=31536000, immutable")
 })
 
 test_that("an error answer is never left cacheable, whatever its path", {

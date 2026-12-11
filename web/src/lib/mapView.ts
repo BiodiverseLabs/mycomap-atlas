@@ -66,22 +66,57 @@ export function openingView(points: readonly Point[], raster?: Extent | null): B
 
 /**
  * Which ground a map shows. "accessible", the default: within REACH_KM of the
- * records, where the model was fitted. "full": a strong or weak map's full-extent
- * view, the same colour scale carried everywhere conditions resemble its
+ * records, where the model was fitted. "full": a strong or weak map's, or a
+ * combined map's, full-extent view, the same colour scale carried everywhere conditions resemble its
  * known sites and hatched elsewhere. That is potential, not range: the model
  * cannot tell ground nobody surveyed from ground searched without a find.
  */
 export type MapView = "accessible" | "full";
 
-/** The part of a model a map overlay needs. */
+/** The part of a model, or of a combined map, a map overlay needs. */
 export interface ViewableModel {
   bounds?: Extent | null;
   full_map?: { bounds?: Extent | null } | null;
 }
 
-/** Whether a model can show the full view: a strong or weak map fitted since full views were drawn. */
+/**
+ * Whether a model can show the full view: a strong or weak map fitted since
+ * full views were drawn, or a combined map whose models all have one.
+ */
 export function hasFullView(model?: ViewableModel | null): boolean {
   return model?.full_map?.bounds != null;
+}
+
+/** What the ground toggle needs to know of each map on a taxon's page. */
+export interface GroundMap {
+  /** On the page with a picture: fitted, drawn and not withheld. */
+  drawn: boolean;
+  /** Failed its null test: it claims nothing beyond its reach, so it never gets a full view. */
+  failed: boolean;
+  /** It has a full view now. */
+  full: boolean;
+}
+
+/**
+ * Whether a taxon's page offers the two grounds. Any map with a full view
+ * does. While the site publishes full views, so does any drawn map that did
+ * not fail, with or without one: a map fitted before full views (as weak
+ * maps fitted before 2026-11-19 were) says it is not drawn beyond 500 km
+ * yet, rather than the page hiding the choice.
+ */
+export function showsGroundToggle(maps: readonly GroundMap[], published: boolean): boolean {
+  if (maps.some((m) => m.full)) return true;
+  return published && maps.some((m) => m.drawn && !m.failed);
+}
+
+/** The ground every full view on the page covers together, or null when none has one. */
+export function fullGround(maps: readonly (ViewableModel | null | undefined)[]): Bounds | null {
+  const extents = maps.filter(hasFullView).map((m) => m!.full_map!.bounds!);
+  if (extents.length === 0) return null;
+  return [
+    [Math.min(...extents.map((e) => e.south)), Math.min(...extents.map((e) => e.west))],
+    [Math.max(...extents.map((e) => e.north)), Math.max(...extents.map((e) => e.east))],
+  ];
 }
 
 /**

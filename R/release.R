@@ -577,7 +577,8 @@ atlas_pull_release <- function(store = atlas_store(), grid = "draft", release = 
   is_raster <- function(path) grepl("[.]tif$", path)
   wanted <- if (isTRUE(rasters)) manifest$files else Filter(function(e) !is_raster(e$path), manifest$files)
   # The finish reads full-view rasters of strong maps only (the continent
-  # export); a weak map's are for nothing it builds, so it leaves them.
+  # export and the combined maps' full views); a weak map's are for nothing
+  # it builds, so it leaves them.
   if (identical(full_rasters, "strong")) {
     strong <- atlas_release_strong_full_rasters(manifest, grid)
     wanted <- Filter(function(e) !grepl("[.]full([.]di)?[.]tif$", e$path) || e$path %in% strong, wanted)

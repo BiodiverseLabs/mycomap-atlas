@@ -15,6 +15,9 @@ export interface Status {
   release?: StatusRelease;
   /** Where mycomap.org's records went before the pull kept them; only when it adds up. */
   waterfall?: RecordFlowData;
+  /** Whether this site publishes full views (ATLAS_FULL_VIEW): the taxon
+   * page offers the ground toggle for every drawn map that did not fail. */
+  fullView?: boolean;
 }
 
 export interface StatusRelease {
@@ -340,7 +343,19 @@ export interface Ensemble {
   disagreement_mean?: number;
   disagreement_high_share?: number;
   bounds?: ModelBounds;
+  /** The combined map's full view (ensemble.png?view=full), when every
+   * member has one and the site publishes full views. */
+  full_map?: EnsembleFullMap;
   built_at: string;
+}
+
+export interface EnsembleFullMap {
+  map: string;
+  bounds: ModelBounds;
+  width?: number;
+  height?: number;
+  /** The picture's md5: its URL's version. */
+  md5: string;
 }
 
 /** A taxon's ensemble, or null when fewer than two of its models passed. */
@@ -352,9 +367,15 @@ export async function getEnsemble(name: string): Promise<Ensemble | null> {
 }
 
 /** The ensemble's map, or where its members disagree. */
-export function ensembleMapUrl(name: string, layer: "map" | "disagreement", version?: string): string {
+export function ensembleMapUrl(
+  name: string,
+  layer: "map" | "disagreement",
+  version?: string,
+  view: MapView = "accessible",
+): string {
   const v = version ? `&v=${encodeURIComponent(version)}` : "";
-  return `/api/taxa/${encodeURIComponent(name)}/ensemble.png?layer=${layer}${v}`;
+  const full = view === "full" ? "&view=full" : "";
+  return `/api/taxa/${encodeURIComponent(name)}/ensemble.png?layer=${layer}${full}${v}`;
 }
 
 /** The fitted model for a taxon, or null when it has not been fitted. */

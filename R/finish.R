@@ -29,9 +29,11 @@
 # per cell, an unknown area of applicability where no model has a threshold
 # (it read as inside), and a .tsv.gz always beside its parquet (Vision,
 # 2026-10-13). 6: every map drawn in whole 50 km blocks (R/blocks.R),
-# redrawn, and counted by state again from the drawn cells. Finishing again
+# redrawn, and counted by state again from the drawn cells. 7: each combined
+# map gains its full view (<slug>.full.png, R/ensemble.R), built from its
+# strong members' full-extent rasters (Steve, 2026-12-10). Finishing again
 # refits nothing: it reads the release's maps and adds what it builds.
-ATLAS_FINISH_VERSION <- 6L
+ATLAS_FINISH_VERSION <- 7L
 
 #' Whether a release has been finished under the current rule.
 #' A release finished under a later rule than this code knows counts as
@@ -60,7 +62,8 @@ atlas_finish_release_work <- function(store = atlas_store(), release, grid = "dr
   started <- Sys.time()
   manifest <- atlas_store_text(store, paste0("releases/", grid, "/", release, ".json"))
   # Every raster but the full views of maps that are not strong, which
-  # nothing here reads (atlas_pull_release).
+  # nothing here reads (atlas_pull_release). A strong map's are read by the
+  # continent export and by its combined map's full view.
   atlas_pull_release(store, grid, release = release, rasters = TRUE, quiet = quiet, full_rasters = "strong")
 
   # Every map drawn in whole blocks of its own area, built again from the
@@ -71,7 +74,9 @@ atlas_finish_release_work <- function(store = atlas_store(), release, grid = "dr
                   workers = workers, quiet = quiet)
   counted <- count(grid = grid, workers = workers, only_missing = TRUE, quiet = quiet)
   # The combined maps: built for each taxon with two or more strong maps,
-  # removed for one that has fallen below. The release gets both.
+  # removed for one that has fallen below. The release gets both. Each gets
+  # its full view (.full.png) when every member keeps a full raster, and
+  # loses an old one when a member no longer does.
   ensemble_dir <- atlas_path("models", grid, "ensemble")
   ensemble_files <- function() {
     files <- list.files(ensemble_dir, pattern = "[.](json|tif|png)$", full.names = TRUE)

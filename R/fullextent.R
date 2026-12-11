@@ -20,9 +20,11 @@
 # of the continent. The default .tif, .di.tif and .png are byte for byte what
 # they were without this.
 #
-# Only the web map's "full extent" view reads these. Everything downstream
-# reads the default files: counts by state and "beyond reach", the here
-# index, the combined maps, the sitemap, the prior export, best-map and
+# Only the web map's "full extent" view reads these, and the combined map's
+# own full view (R/ensemble.R, Steve 2026-12-10), which reads its strong
+# members' and is drawn only for the same toggle. Everything downstream reads
+# the default files: counts by state and "beyond reach", the here index, the
+# combined maps themselves, the sitemap, the prior export, best-map and
 # maps/best, and trained ids (tests hold them to that), and every claim the
 # site makes comes from strong maps alone. A weak map's full view is drawn
 # faint, as its default map is, and claims nothing; it is the picture alone

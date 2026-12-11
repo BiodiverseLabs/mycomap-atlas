@@ -672,6 +672,8 @@ export default function Methods() {
                 Explore, the states a species is likely or possibly in, the combined map, and the
                 sitemap. Weak and failed maps are drawn faint on their taxon page, hidden from the Maps
                 list unless asked for, and left out of anything mycomap.org reads from a release.
+                mycomap.org's species page does show a weak map, faint, when the species has no
+                strong one.
               </p>
             </Section>
 
@@ -769,8 +771,12 @@ export default function Methods() {
                 tell ground nobody looked at from ground searched without a find. A weak map's full
                 view is drawn faint, as the weak map is, and claims nothing; it is the picture only,
                 while a strong map's also comes as rasters in the Zenodo models version. Failed maps
-                are not drawn beyond their reach, and everything else on the site (state verdicts,
-                Here, the combined maps, the location prior) reads the default map.
+                are not drawn beyond their reach. The combined map has a full view too, once every
+                model in it has one: inside the 500 km area it is the combined map exactly, and
+                beyond it each model places a cell on its own scale, as its own full view does, and
+                the models are averaged with the same weights; it is hatched where no model's
+                conditions resemble the place. Everything else on the site (state verdicts, Here,
+                the location prior, the one map an app is given) reads the default maps.
               </p>
               <p>
                 <B>Where a map applies.</B> Parts of a 500 km circle hold conditions no survey site

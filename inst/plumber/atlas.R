@@ -227,7 +227,10 @@ function() {
     fingerprint = manifest$fingerprint,
     # How a map's grade is decided (R/map.R): "shift" since the clustered
     # nulls. Apps that show strong maps only wait for it.
-    grading = ATLAS_NULL_DESIGN
+    grading = ATLAS_NULL_DESIGN,
+    # Whether full views are published here (ATLAS_FULL_VIEW): a taxon page
+    # offers its ground toggle for every drawn map that did not fail.
+    fullView = atlas_full_view_on()
   )
   # A full pull has no since date. Leave the field out rather than shipping an
   # NA, which serialises as an empty object.
@@ -523,21 +526,43 @@ function(name, grid = "draft", res) {
     res$status <- 404L
     return(list(error = "no ensemble for this taxon: fewer than two of its models passed"))
   }
-  atlas_public_fields(jsonlite::fromJSON(path, simplifyVector = FALSE))
+  ensemble <- atlas_public_fields(jsonlite::fromJSON(path, simplifyVector = FALSE))
+  # Not published yet: no full_map, so no client offers the full view.
+  if (!atlas_full_view_on()) ensemble$full_map <- NULL
+  ensemble
 }
 
 #* A taxon's ensemble map, or where its members disagree, as an image.
 #* @param layer map (default) or disagreement
+#* @param view accessible (default): the combined map; full: its full view,
+#*   everywhere conditions resemble the taxon's known sites (layer=map only)
 #* @get /api/taxa/<name>/ensemble.png
 #* @serializer contentType list(type = "image/png")
-function(name, grid = "draft", layer = "map", res) {
+function(name, grid = "draft", layer = "map", view = "accessible", res) {
   extension <- switch(layer, map = ".png", disagreement = ".disagreement.png", NULL)
   if (is.null(extension)) {
     return(atlas_json_error(res, 400L, "layer must be map or disagreement"))
   }
+  full <- atlas_map_view_extension(view)
+  if (is.null(full)) {
+    return(atlas_json_error(res, 400L, "unknown view: use accessible or full"))
+  }
+  if (identical(view, "full")) {
+    if (!identical(layer, "map")) {
+      return(atlas_json_error(res, 400L, "the full view has the map layer only"))
+    }
+    if (!atlas_full_view_on()) {
+      return(atlas_json_error(res, 404L, "the full view is not published on this site yet"))
+    }
+    extension <- ".full.png"
+  }
   path <- atlas_ensemble_path(atlas_decode_name(name), grid, extension)
   if (!file.exists(path)) {
-    return(atlas_json_error(res, 404L, "no ensemble for this taxon: fewer than two of its models passed"))
+    return(atlas_json_error(res, 404L, if (identical(view, "full")) {
+      "no full view for this combined map: it is drawn only when every member has one"
+    } else {
+      "no ensemble for this taxon: fewer than two of its models passed"
+    }))
   }
   res$setHeader("Link", ATLAS_MAP_LICENSE_LINK)
   readBin(path, "raw", file.info(path)$size)

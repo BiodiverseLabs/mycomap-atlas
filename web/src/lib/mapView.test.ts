@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { REACH_KM, hasFullView, mapOverlay, openingView } from "./mapView.ts";
+import { REACH_KM, fullGround, hasFullView, mapOverlay, openingView, showsGroundToggle } from "./mapView.ts";
 
 // The coloured ground of Rhodotus reticeps: five collections from Missouri to
 // Quebec, on a raster that covers the world.
@@ -88,3 +88,37 @@ test("a model with no map draws nothing in either view", () => {
   assert.equal(mapOverlay({}, "accessible"), null);
 });
 
+
+// Morchella diminutiva on 2026-12-10: one map, weak, drawn, fitted 11/18,
+// before weak maps got full views. The toggle was hidden; the page now offers
+// it, and the map says it is not drawn beyond 500 km yet.
+test("the ground toggle shows for any drawn map that did not fail, while the site publishes full views", () => {
+  const oldWeak = { drawn: true, failed: false, full: false };
+  assert.equal(showsGroundToggle([oldWeak], true), true);
+  // A failed map never gets a full view: no toggle for it alone.
+  assert.equal(showsGroundToggle([{ drawn: true, failed: true, full: false }], true), false);
+  // Nothing drawn (withheld, or not fitted): no toggle.
+  assert.equal(showsGroundToggle([{ drawn: false, failed: false, full: false }], true), false);
+  assert.equal(showsGroundToggle([], true), false);
+  // While the site does not publish full views, only a map that has one
+  // (none does then: the API leaves full_map out) brings the toggle.
+  assert.equal(showsGroundToggle([oldWeak], false), false);
+});
+
+test("the combined map's full view alone brings the toggle", () => {
+  const models = [
+    { drawn: true, failed: true, full: false },
+    { drawn: true, failed: true, full: false },
+  ];
+  assert.equal(showsGroundToggle([...models, { drawn: true, failed: false, full: true }], false), true);
+});
+
+test("the full ground covers every full view on the page, the combined map's included", () => {
+  const combined = { bounds: weak.bounds, full_map: { bounds: { south: 20, west: -175, north: 70, east: -50 } } };
+  assert.equal(fullGround([weak, null]), null);
+  assert.deepEqual(fullGround([combined]), [[20, -175], [70, -50]]);
+  assert.deepEqual(fullGround([strong, weak, combined]), [[14, -175], [72, -50]]);
+  // A combined map lays its full view over its own full bounds.
+  assert.deepEqual(mapOverlay(combined, "full"), { view: "full", bounds: [[20, -175], [70, -50]] });
+  assert.deepEqual(mapOverlay(combined, "accessible"), { view: "accessible", bounds: [[30, -100], [50, -70]] });
+});
