@@ -23,6 +23,11 @@
 #
 # Everything written is counts and shares: no record, place or coordinate.
 #
+# A pull made since the pull rules began joining earlier names to the name
+# MycoMap files them under now (R/synonymy.R, column synonymy_name) is read
+# without that join (atlas_e3_unfold), so each find counts under the name the
+# rules registered for E3 give it; the read-out records how many it undid.
+#
 # Before it scores, the read-out checks that what it reads from this
 # machine's cache is the release as built (atlas_e3_check_cache), and it
 # reports the drop list's removals split at the day the study was registered
@@ -244,6 +249,10 @@ atlas_e3_study <- function(store = atlas_store(), release, from, until, finds_pu
   if (is.na(pulled_on) || !nzchar(pulled_on)) stop("release ", release, " records no pull date", call. = FALSE)
   release_pull <- release_pull %||% atlas_tracker_release_pull(store, view$manifest, grid)
   fresh <- fresh %||% atlas_e3_fresh(store, finds_pull)
+  # Each find under the name the pull rules gave it when E3 was registered:
+  # a later pull's join of earlier names to MycoMap's current ones is undone.
+  unfolded <- atlas_e3_unfold(fresh$pull)
+  fresh$pull <- unfolded$pull
   split <- atlas_e3_split(release_pull, fresh$pull, pulled_on, as.character(from), as.character(until),
                           fresh$changes$changes %||% list(), grid)
   # The guard the prereg names: no test find is a training record.
@@ -279,6 +288,11 @@ atlas_e3_study <- function(store = atlas_store(), release, from, until, finds_pu
                       records = manifest$records %||% NA, exclusions = manifest$exclusions,
                       mo_left_out = manifest$mo_left_out, names = manifest$names,
                       exclusions_by_registration = atlas_e3_exclusion_split(manifest$exclusions),
+                      synonymy_undone = list(
+                        list_sha256 = manifest$synonymy$sha256 %||% NA_character_,
+                        records_joined = unfolded$records,
+                        test_finds_renamed_by_the_join = sum(test$key %in% unfolded$renamed)
+                      ),
                       name_change_cursor = fresh$changes$cursor %||% NA, staged_at = finds_pull)
   )
   finds <- list(test_finds = split$test_finds, kept_apart = split$kept_apart, names_undone = split$names_undone,
@@ -398,4 +412,27 @@ atlas_e3_check_cache <- function(store, view, grid = "draft") {
   }
   list(objects_checked = checked, objects_listed = length(shas), release_json_matches_store = manifest_ok,
        job_record_matches_store = job_ok)
+}
+
+# The column a pull records a join by MycoMap synonymy in (R/synonymy.R).
+ATLAS_E3_JOIN_FIELD <- "synonymy_name"
+
+#' A pull read without its joins by MycoMap synonymy: each record named again
+#' from its own spelling (original_name), as a pull made without the join
+#' names it. Returns list(pull, records = how many records the pull joined,
+#' renamed = the keys of the records whose name the join changed). A pull
+#' without the column comes back as it is.
+atlas_e3_unfold <- function(pull) {
+  if (!ATLAS_E3_JOIN_FIELD %in% names(pull)) return(list(pull = pull, records = 0L, renamed = character()))
+  if (!"original_name" %in% names(pull)) {
+    stop("the pull records joins but not each record's own name (original_name)", call. = FALSE)
+  }
+  value <- pull[[ATLAS_E3_JOIN_FIELD]]
+  joined <- !is.na(value) & nzchar(value)
+  before <- pull$scientific_name
+  pull[[ATLAS_E3_JOIN_FIELD]] <- NULL
+  pull <- atlas_canonicalise_occurrences(pull)
+  renamed <- joined & before != pull$scientific_name
+  list(pull = pull, records = sum(joined),
+       renamed = atlas_record_key(pull$source[renamed], pull$observation_id[renamed]))
 }

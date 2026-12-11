@@ -315,3 +315,83 @@ test_that("a cached release.json, job record or pull that is not the store's sto
   expect_error(atlas_e3_check_cache(c$store, c$view), "cached job record of r1 is not the store's")
   expect_error(atlas_e3_check_cache(c$store, list(id = "r1")), "no cache to check")
 })
+
+# ---- reading a pull without its joins by MycoMap synonymy ---------------------
+
+# The fresh pull as a pull made since the joins began reads it: rows of the
+# given keys were filed under an earlier name (spelled) and joined to the name
+# now (joined_to). Returns the pull without joins, and the same pull joined.
+e3_joined <- function(fresh, rows, spelled, joined_to) {
+  plain <- fresh
+  plain$original_name <- plain$scientific_name
+  plain$scientific_name[rows] <- spelled
+  plain$original_name[rows] <- spelled
+  joined <- plain
+  joined$synonymy_name <- NA_character_
+  joined$synonymy_name[rows] <- joined_to
+  joined$scientific_name[rows] <- joined_to
+  list(plain = plain, joined = joined)
+}
+
+test_that("a pull read without its joins gives each record the name a pull made without them gives", {
+  w <- e3_world()
+  rows <- which(w$fresh$observation_id %in% w$later$observation_id[w$later$rows == "window"])[1:4]
+  pulls <- e3_joined(w$fresh, rows, c("T15 earlier", "T15 earlier", "T15 earlier", "T16"), c("T15", "T15", "T15", "T17"))
+  got <- atlas_e3_unfold(pulls$joined)
+  expect_false("synonymy_name" %in% names(got$pull))
+  expect_identical(got$pull$scientific_name, atlas_canonicalise_occurrences(pulls$plain)$scientific_name)
+  expect_identical(got$pull$original_name, pulls$plain$original_name)
+  expect_equal(got$records, 4L)
+  expect_setequal(got$renamed, atlas_record_key("iNaturalist", w$fresh$observation_id[rows]))
+  # A pull without the column comes back as it is; one with the column but no own names is refused.
+  same <- atlas_e3_unfold(pulls$plain)
+  expect_identical(same$pull, pulls$plain)
+  expect_equal(same$records, 0L)
+  odd <- pulls$joined
+  odd$original_name <- NULL
+  expect_error(atlas_e3_unfold(odd), "not each record's own name")
+})
+
+test_that("a read-out of a pull that joined names scores exactly as one of the same pull without the joins, and counts them", {
+  skip_if_not_installed("terra")
+  w <- e3_world()
+  layers <- e3_maps(w)
+  local_mocked_bindings(atlas_score_model_maps = function(view, taxon) {
+    list(maxnet = list(layers = layers, grade = "strong", tier = "strong", learner = "maxnet", kind = "model"))
+  }, atlas_e3_check_cache = function(...) list(objects_checked = 0L))
+  rows <- which(w$fresh$observation_id %in% w$later$observation_id[w$later$rows == "window"])[1:4]
+  pulls <- e3_joined(w$fresh, rows, c("T15 earlier", "T15 earlier", "T15 earlier", "T16"), c("T15", "T15", "T15", "T17"))
+  run <- function(pull, manifest) {
+    with_data_dir(atlas_e3_study(store = NULL, release = "r1", from = "2026-10-14", until = "2026-12-15", reps = 50,
+                                 view = w$view, release_pull = w$release_pull, quiet = TRUE,
+                                 fresh = list(pull = pull, manifest = manifest,
+                                              changes = list(cursor = 8, changes = w$changes))))
+  }
+  plain <- run(pulls$plain, list(since = NA))
+  joined <- run(pulls$joined, list(since = NA, synonymy = list(sha256 = strrep("c", 64))))
+  expect_identical(joined$finds, plain$finds)
+  expect_identical(joined$e3, plain$e3)
+  undone <- joined$settings$fresh_pull$synonymy_undone
+  expect_identical(undone$list_sha256, strrep("c", 64))
+  expect_equal(undone$records_joined, 4L)
+  expect_equal(undone$test_finds_renamed_by_the_join, 4L)
+  none <- plain$settings$fresh_pull$synonymy_undone
+  expect_equal(c(none$records_joined, none$test_finds_renamed_by_the_join), c(0L, 0L))
+})
+
+test_that("a pull joined by the pull's own synonymy code reads back as the same pull never joined", {
+  skip_if_not(exists("atlas_apply_synonymy", mode = "function"), "the pull's synonymy code is not on this tree")
+  w <- e3_world()
+  plain <- w$fresh
+  plain$scientific_name[1:3] <- "T15 earlier"
+  plain <- atlas_canonicalise_occurrences(plain)
+  map <- data.frame(key = atlas_name_key("T15 earlier"), earlier = "T15 earlier", current = "T15",
+                    stringsAsFactors = FALSE)
+  joined <- atlas_apply_synonymy(plain, map)
+  expect_true(any(!is.na(joined[[ATLAS_SYNONYMY_FIELD]])))
+  expect_identical(ATLAS_E3_JOIN_FIELD, ATLAS_SYNONYMY_FIELD)
+  got <- atlas_e3_unfold(joined)
+  expect_identical(got$pull$scientific_name, plain$scientific_name)
+  expect_identical(got$pull$original_name, plain$original_name)
+  expect_equal(got$records, 3L)
+})
