@@ -11,7 +11,15 @@ import { ShareMap } from "@/components/ShareMap";
 import { sparseFailedNote } from "@/lib/sparseSkill";
 import { gradeNote, gradeVerdict, isFaint, mapGrade } from "@/lib/grade";
 import { reachedFromNote, renamedTaxonPath } from "@/lib/renamed";
-import { fullGround, hasFullView, mapOverlay, openingView, showsGroundToggle, type MapView } from "@/lib/mapView";
+import {
+  combinedFullViewNote,
+  fullGround,
+  hasFullView,
+  mapOverlay,
+  openingView,
+  showsGroundToggle,
+  type MapView,
+} from "@/lib/mapView";
 import { NOT_YET_VALIDATED_HELP, notYetValidatedLine } from "@/lib/unvalidated";
 import { NEW_FINDS_HELP, newFindsLine } from "@/lib/tracker";
 import { useFullscreen } from "@/components/Fullscreen";
@@ -205,6 +213,7 @@ function EnsembleMap({
   view,
   group,
   ground,
+  models,
 }: {
   name: string;
   ensemble: Ensemble;
@@ -213,6 +222,8 @@ function EnsembleMap({
   group: MutableRefObject<MapGroup>;
   /** Which ground the taxon's maps show: one choice for all of them. */
   ground: MapView;
+  /** The taxon's models, to tell which of the combined map's have a full view. */
+  models: Partial<Record<Algorithm, Model | null>>;
 }) {
   const [layer, setLayer] = useState<"map" | "disagreement">("map");
   const busiest = points.reduce((most, cell) => Math.max(most, cell.records), 1);
@@ -287,7 +298,9 @@ function EnsembleMap({
                 "Potential, not range: beyond 500 km, colour marks ground whose conditions resemble the places it was found, hatched where no model knows the conditions. The models cannot tell ground nobody searched from ground searched without a find.",
               layer === "map" &&
                 !hasFullView(ensemble) &&
-                "Not drawn beyond 500 km yet: the combined map gets its full view once every model in it has one.",
+                combinedFullViewNote(
+                  ensemble.members.filter((m) => !hasFullView(models[m.algorithm])).map((m) => ALGORITHM_LABELS[m.algorithm]),
+                ),
               layer === "disagreement" && "Where the models disagree is drawn within 500 km of the records only.",
             ]}
           />
@@ -990,6 +1003,7 @@ export default function Taxon() {
                   view={opening}
                   group={group}
                   ground={ground}
+                  models={models}
                 />
               </section>
             )}

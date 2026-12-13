@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { REACH_KM, fullGround, hasFullView, mapOverlay, openingView, showsGroundToggle } from "./mapView.ts";
+import {
+  REACH_KM,
+  combinedFullViewNote,
+  fullGround,
+  hasFullView,
+  mapOverlay,
+  openingView,
+  showsGroundToggle,
+} from "./mapView.ts";
 
 // The coloured ground of Rhodotus reticeps: five collections from Missouri to
 // Quebec, on a raster that covers the world.
@@ -121,4 +129,22 @@ test("the full ground covers every full view on the page, the combined map's inc
   // A combined map lays its full view over its own full bounds.
   assert.deepEqual(mapOverlay(combined, "full"), { view: "full", bounds: [[20, -175], [70, -50]] });
   assert.deepEqual(mapOverlay(combined, "accessible"), { view: "accessible", bounds: [[30, -100], [50, -70]] });
+});
+
+// Hygrophorus sp. 'purpurascens-PNW04' on 2026-12-13: all three models had
+// full views, and the combined map waited only for the release to be
+// finished. The note said it waited for its models.
+test("a combined map whose models all have full views waits for the next rebuild, not for them", () => {
+  const note = combinedFullViewNote([]);
+  assert.match(note, /next rebuild of the maps/);
+  assert.doesNotMatch(note, /fit/);
+});
+
+test("a combined map with a model lacking a full view names the model it waits for", () => {
+  assert.match(combinedFullViewNote(["Random forest"]), /waits for the next fit of Random forest, which has none yet/);
+  assert.match(
+    combinedFullViewNote(["Maxent", "Random forest", "Small-model ensemble"]),
+    /next fit of Maxent, Random forest and Small-model ensemble, which have none yet/,
+  );
+  assert.doesNotMatch(combinedFullViewNote(["Maxent"]), /rebuild/);
 });

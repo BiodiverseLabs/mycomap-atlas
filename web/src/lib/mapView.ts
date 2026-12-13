@@ -109,6 +109,26 @@ export function showsGroundToggle(maps: readonly GroundMap[], published: boolean
   return published && maps.some((m) => m.drawn && !m.failed);
 }
 
+/**
+ * What a combined map without a full view says in the full view, from the
+ * labels of its models that have none yet. With none missing, every model has
+ * its full view and only the next rebuild of the maps (finishing a release,
+ * R/finish.R) is still to draw the combined one; otherwise it waits for those
+ * models' next fit.
+ */
+export function combinedFullViewNote(missing: readonly string[]): string {
+  if (missing.length === 0) {
+    return "Not drawn beyond 500 km yet: every model in it has its full view, and the combined map's comes with the next rebuild of the maps.";
+  }
+  const names =
+    missing.length === 1
+      ? missing[0]
+      : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
+  return `Not drawn beyond 500 km yet: the combined map's full view waits for the next fit of ${names}, which ${
+    missing.length === 1 ? "has" : "have"
+  } none yet.`;
+}
+
 /** The ground every full view on the page covers together, or null when none has one. */
 export function fullGround(maps: readonly (ViewableModel | null | undefined)[]): Bounds | null {
   const extents = maps.filter(hasFullView).map((m) => m!.full_map!.bounds!);
