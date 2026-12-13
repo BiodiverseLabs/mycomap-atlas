@@ -10,6 +10,11 @@ changed and what it means for you.
 
 ### API
 
+- **`GET /api/taxa/{name}/ensemble.png?view=full`** answers a combined map
+  without a full view with why, worded as the taxon page words it: every model
+  has its full view and the combined map's comes with the next rebuild of the
+  maps, or the models whose next fit it waits for. A taxon with no combined
+  map is told so. Wording only.
 - **`GET /api/downloads`** no longer lists a draft deleted on Zenodo. Each
   version may now carry `drafted_at`, `title` and `published_by`, and each
   file its `md5`. Added fields.

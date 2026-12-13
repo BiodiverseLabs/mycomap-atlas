@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   REACH_KM,
   combinedFullViewNote,
+  combinedFullViewReason,
   fullGround,
   hasFullView,
   mapOverlay,
@@ -147,4 +148,21 @@ test("a combined map with a model lacking a full view names the model it waits f
     /next fit of Maxent, Random forest and Small-model ensemble, which have none yet/,
   );
   assert.doesNotMatch(combinedFullViewNote(["Maxent"]), /rebuild/);
+});
+
+// The API's 404 for ensemble.png?view=full words the same reason from the same
+// file (tests/testthat/test-fullview-api.R holds it to these sentences).
+test("the combined map's reason reads as the API's 404 does", () => {
+  assert.equal(
+    combinedFullViewReason([]),
+    "every model in it has its full view, and the combined map's comes with the next rebuild of the maps",
+  );
+  assert.equal(
+    combinedFullViewReason(["Random forest"]),
+    "the combined map's full view waits for the next fit of Random forest, which has none yet",
+  );
+  assert.equal(
+    combinedFullViewNote(["Maxent", "Random forest"]),
+    "Not drawn beyond 500 km yet: the combined map's full view waits for the next fit of Maxent and Random forest, which have none yet.",
+  );
 });
