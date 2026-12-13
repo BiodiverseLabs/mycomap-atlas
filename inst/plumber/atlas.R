@@ -556,9 +556,13 @@ function(name, grid = "draft", layer = "map", view = "accessible", res) {
     }
     extension <- ".full.png"
   }
-  path <- atlas_ensemble_path(atlas_decode_name(name), grid, extension)
+  taxon <- atlas_decode_name(name)
+  path <- atlas_ensemble_path(taxon, grid, extension)
   if (!file.exists(path)) {
-    return(atlas_json_error(res, 404L, if (identical(view, "full")) {
+    # Only a combined map that exists can lack a full view; a taxon without
+    # one is told that, whichever view it asked for.
+    combined <- file.exists(atlas_ensemble_path(taxon, grid, ".png"))
+    return(atlas_json_error(res, 404L, if (identical(view, "full") && combined) {
       "no full view for this combined map: it is drawn only when every member has one"
     } else {
       "no ensemble for this taxon: fewer than two of its models passed"

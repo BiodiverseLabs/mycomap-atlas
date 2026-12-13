@@ -125,8 +125,11 @@ test_that("with the full view on, a combined map names its full view and the ens
       expect_equal(old$status, 404L)
       expect_match(old$body, "drawn only when every member has one", fixed = TRUE)
       expect_null(jsonlite::fromJSON(call_api(api, "/api/taxa/Combined%20old/ensemble")$body)$full_map)
-      # No combined map at all.
-      expect_equal(call_api(api, "/api/taxa/Nobody/ensemble.png", query = "view=full")$status, 404L)
+      # No combined map at all: told so, not that a combined map lacks a full view.
+      nobody <- call_api(api, "/api/taxa/Nobody/ensemble.png", query = "view=full")
+      expect_equal(nobody$status, 404L)
+      expect_match(nobody$body, "no ensemble for this taxon", fixed = TRUE)
+      expect_false(grepl("full view", nobody$body, fixed = TRUE))
       # Unknown views, and a full view of the disagreement layer, are refused.
       expect_equal(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "view=sideways")$status, 400L)
       expect_equal(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "layer=disagreement&view=full")$status,
