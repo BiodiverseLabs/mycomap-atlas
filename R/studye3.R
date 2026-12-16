@@ -24,8 +24,9 @@
 #
 # Everything written is counts and shares: no record, place or coordinate.
 #
-# A pull made since the pull rules began joining earlier names to the name
-# MycoMap files them under now (R/synonymy.R, column synonymy_name) is read
+# The pull it scores is made by the pull rules registered for E3 (--rules), which
+# join no names. A pull that did join earlier names to the name
+# MycoMap files them under now (R/synonymy.R, column synonymy_name) would be read
 # without that join (atlas_e3_unfold), so each find counts under the name the
 # rules registered for E3 give it; the read-out records how many it undid.
 #

@@ -23,8 +23,7 @@ rules_records <- function() {
 # A pull through a stand-in for the SQL route: what it asked, and its manifest.
 # GBIF knows the plant; the hidden-place, unvalidated and waterfall queries
 # answer as an empty .org would.
-rules_pull <- function(..., log_fails = FALSE, drop_list = TRUE) {
-  records <- rules_records()
+rules_pull <- function(..., records = rules_records(), log_fails = FALSE, drop_list = TRUE) {
   asked <- character()
   kingdoms_asked <- 0L
   if (isTRUE(drop_list)) {
@@ -80,6 +79,41 @@ test_that("a pull by E3's registered rules keeps the 1 km cutoff, every two-word
     run <- rules_pull()
     expect_identical(unique(atlas_read_occurrences()$scientific_name), "Amanita muscaria")
     expect_match(run$asked[[1]], "positional_accuracy > 2000)", fixed = TRUE)
+  })
+})
+
+test_that("a record whose joined name is another kingdom's leaves the ordinary pull for good, and stays in a pull by E3's registered rules", {
+  # .org files an earlier name of a fungus under a name GBIF holds as a plant.
+  records <- rules_records()
+  records$scientific_name[[2]] <- "Amanita prior"
+  joined <- list(list(earlierName = "Amanita prior", writings = list("Amanita prior"), currentNames = list("Quercus alba"),
+                      sources = list("mycomap"), kind = NULL, changedAt = NULL))
+  lists_read <- 0L
+  local_mocked_bindings(atlas_pull_synonymy = function(...) {
+    lists_read <<- lists_read + 1L
+    list(snapshot = list(names = joined), info = list(status = "held", sha256 = strrep("a", 64)))
+  })
+  with_data_dir({
+    run <- rules_pull(records = records)
+    expect_equal(lists_read, 1L)
+    # It left with the plant's own record, and the count of joins, made of the
+    # records kept, does not show it.
+    expect_equal(run$manifest$kingdom_left_out$records, 2L)
+    expect_equal(run$manifest$synonymy$folded_records, 0L)
+    read <- atlas_read_occurrences()
+    expect_false("2" %in% read$id)
+    # Reading it without its joins cannot bring the record back.
+    expect_false("2" %in% atlas_e3_unfold(read)$pull$id)
+  })
+  lists_read <- 0L
+  with_data_dir({
+    run <- rules_pull(rules = rules_name, records = records)
+    expect_equal(lists_read, 0L)
+    read <- atlas_read_occurrences()
+    expect_identical(read$scientific_name[read$id == "2"], "Amanita prior")
+    expect_false(ATLAS_E3_JOIN_FIELD %in% names(read))
+    expect_equal(run$manifest$synonymy$folded_records, 0L)
+    expect_equal(atlas_e3_unfold(read)$records, 0L)
   })
 })
 

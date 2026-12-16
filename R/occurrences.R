@@ -429,10 +429,15 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
   # kept beside the pull; a failed read keeps the held list, and never fails
   # the pull. An incremental (--since) pull folds its own records the same
   # way: it is written as a pull of its own, never combined with an older one.
-  synonymy <- atlas_pull_synonymy(quiet = quiet)
-  synonymy_built <- atlas_synonymy_map(synonymy$snapshot$names)
-  occurrences <- atlas_apply_synonymy(occurrences, synonymy_built$map)
-  if (!is.null(synonymy$snapshot)) file.copy(atlas_synonymy_path(), file.path(raw_dir, "org-synonymy.json"))
+  # The rules of E3's entry join no names and read no list: a record joined to
+  # another kingdom's name would leave the pull, and no later reading could
+  # bring it back.
+  if (is.null(registered)) {
+    synonymy <- atlas_pull_synonymy(quiet = quiet)
+    synonymy_built <- atlas_synonymy_map(synonymy$snapshot$names)
+    occurrences <- atlas_apply_synonymy(occurrences, synonymy_built$map)
+    if (!is.null(synonymy$snapshot)) file.copy(atlas_synonymy_path(), file.path(raw_dir, "org-synonymy.json"))
+  }
   # The box's drop list (R/exclude.R): rows Atlas leaves out of every pull,
   # before anything is fingerprinted, merged or written.
   excluded <- atlas_apply_exclusions(occurrences)
@@ -464,7 +469,7 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     list(skipped = "not a full pull")
   }
   atlas_write_json(atlas_name_merges(occurrences), atlas_name_merges_path())
-  atlas_write_synonym_merges(occurrences, synonymy$info$sha256)
+  if (is.null(registered)) atlas_write_synonym_merges(occurrences, synonymy$info$sha256)
   # Only a full pull can say a name is gone; read before this pull replaces
   # the previous one.
   if (is.null(since) && !is.finite(max_rows)) atlas_record_renames(occurrences, quiet = quiet)
@@ -495,7 +500,11 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     mo_left_out = mo_left_out,
     # The MycoMap synonymy list this pull folded by (its sha256), and what it
     # joined (R/synonymy.R).
-    synonymy = atlas_synonymy_manifest(synonymy$info, synonymy_built, occurrences),
+    synonymy = if (is.null(registered)) {
+      atlas_synonymy_manifest(synonymy$info, synonymy_built, occurrences)
+    } else {
+      list(status = "none", why = paste("a pull by the rules", registered$name), folded_names = 0L, folded_records = 0L)
+    },
     # Every step from .org's observations to these records, as counts.
     waterfall = waterfall,
     file = basename(combined),
@@ -671,12 +680,11 @@ atlas_status <- function() {
 # 0bdb934"), where the ordinary pull's have changed since: iNaturalist records
 # placed to within 1 km, not 2; every name of two words or more at species
 # level as atlas_species_level reads it, with no list of names that are no
-# species; and no name left out by its kingdom. Every other rule is the
-# ordinary pull's. Joins by MycoMap synonymy are undone where the pull is read
-# (atlas_e3_unfold).
+# species; no name joined to another by MycoMap synonymy; and no name left out
+# by its kingdom. Every other rule is the ordinary pull's.
 ATLAS_E3_PULL_RULES <- list(
   name = "e3-registered", as_of = "0bdb934", max_accuracy_m = ATLAS_LEGACY_MAX_ACCURACY_M,
-  names = "species level", other_kingdoms = "kept"
+  names = "species level", synonymy = "not joined", other_kingdoms = "kept"
 )
 
 #' The named pull rules, or NULL for the ordinary pull's.
