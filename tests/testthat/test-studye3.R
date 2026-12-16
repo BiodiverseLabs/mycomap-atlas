@@ -138,6 +138,7 @@ test_that("a read-out scores the published release's own maps and writes no reco
     list(maxnet = list(layers = layers, grade = "strong", tier = "strong", learner = "maxnet", kind = "model"))
   }, atlas_e3_check_cache = function(...) list(objects_checked = 3L))
   fresh <- list(pull = w$fresh, manifest = list(file = "occurrences-x.tsv.gz", pulled_at = "2026-12-15T05:00:00Z",
+                                                rules = ATLAS_E3_PULL_RULES,
                                                 records = nrow(w$fresh), since = NA,
                                                 exclusions = list(hash = "abc", removed = 22L),
                                                 mo_left_out = list(location_box = 5L),
@@ -172,7 +173,7 @@ test_that("a counts-only look gives counts of finds and places by grade, and no 
   local_mocked_bindings(atlas_score_model_maps = function(view, taxon) {
     list(maxnet = list(layers = layers, grade = "strong", tier = "strong", learner = "maxnet", kind = "model"))
   }, atlas_e3_check_cache = function(...) list(objects_checked = 3L))
-  fresh <- list(pull = w$fresh, manifest = list(since = NA), changes = list(cursor = 8, changes = w$changes))
+  fresh <- list(pull = w$fresh, manifest = list(since = NA, rules = ATLAS_E3_PULL_RULES), changes = list(cursor = 8, changes = w$changes))
   with_data_dir({
     result <- atlas_e3_study(store = NULL, release = "r1", from = "2026-10-14", until = "2026-12-15", counts_only = TRUE,
                              view = w$view, release_pull = w$release_pull, fresh = fresh, quiet = TRUE)
@@ -367,8 +368,8 @@ test_that("a read-out of a pull that joined names scores exactly as one of the s
                                  fresh = list(pull = pull, manifest = manifest,
                                               changes = list(cursor = 8, changes = w$changes))))
   }
-  plain <- run(pulls$plain, list(since = NA))
-  joined <- run(pulls$joined, list(since = NA, synonymy = list(sha256 = strrep("c", 64))))
+  plain <- run(pulls$plain, list(since = NA, rules = ATLAS_E3_PULL_RULES))
+  joined <- run(pulls$joined, list(since = NA, rules = ATLAS_E3_PULL_RULES, synonymy = list(sha256 = strrep("c", 64))))
   expect_identical(joined$finds, plain$finds)
   expect_identical(joined$e3, plain$e3)
   undone <- joined$settings$fresh_pull$synonymy_undone

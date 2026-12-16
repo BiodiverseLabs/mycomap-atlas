@@ -13,7 +13,8 @@
 # change logged on the validation day itself, keep the find apart. Every
 # find kept apart is counted by why.
 #
-#   ./atlas stage-pull --out=private/study/e3-pull-<date>/          (on the box)
+#   ./atlas pull-occurrences --rules=e3-registered                  (on the box, in a directory of its own)
+#   ./atlas stage-pull --out=private/study/e3-pull-<date>/          (there too)
 #   ./atlas plan-study --command=study-score --shards=1 --args="--release=<frozen> \
 #     --finds-pull=private/study/e3-pull-<date>/ --from=2026-10-14 --until=<read-out> \
 #     [--kernels-from=JOB[,PATCH]] [--counts-only]"
@@ -249,6 +250,7 @@ atlas_e3_study <- function(store = atlas_store(), release, from, until, finds_pu
   if (is.na(pulled_on) || !nzchar(pulled_on)) stop("release ", release, " records no pull date", call. = FALSE)
   release_pull <- release_pull %||% atlas_tracker_release_pull(store, view$manifest, grid)
   fresh <- fresh %||% atlas_e3_fresh(store, finds_pull)
+  atlas_e3_check_pull(fresh)
   # Each find under the name the pull rules gave it when E3 was registered:
   # a later pull's join of earlier names to MycoMap's current ones is undone.
   unfolded <- atlas_e3_unfold(fresh$pull)
@@ -284,7 +286,7 @@ atlas_e3_study <- function(store = atlas_store(), release, from, until, finds_pu
     # asks for them): the drop list's hash and removed rows, the Mushroom
     # Observer records left out and why, and how the pull named its records
     # (by DNA, by record name, and the sequences its flags set aside).
-    fresh_pull = list(file = manifest$file %||% NA, pulled_at = manifest$pulled_at %||% NA,
+    fresh_pull = list(file = manifest$file %||% NA, pulled_at = manifest$pulled_at %||% NA, rules = manifest$rules,
                       records = manifest$records %||% NA, exclusions = manifest$exclusions,
                       mo_left_out = manifest$mo_left_out, names = manifest$names,
                       exclusions_by_registration = atlas_e3_exclusion_split(manifest$exclusions),
@@ -435,4 +437,23 @@ atlas_e3_unfold <- function(pull) {
   renamed <- joined & before != pull$scientific_name
   list(pull = pull, records = sum(joined),
        renamed = atlas_record_key(pull$source[renamed], pull$observation_id[renamed]))
+}
+
+#' Refuse a fresh pull E3 may not be scored on: one not made by the pull rules
+#' the entry registered (pull-occurrences --rules), or one whose name-change
+#' log is missing or was not read to its end, since a find's name on the day
+#' it was validated is read from that log.
+atlas_e3_check_pull <- function(fresh) {
+  rules <- fresh$manifest$rules
+  if (!identical(as.character(rules$name %||% ""), ATLAS_E3_PULL_RULES$name) ||
+      !isTRUE(as.numeric(rules$max_accuracy_m) == ATLAS_E3_PULL_RULES$max_accuracy_m)) {
+    stop("the fresh pull was not made by the rules E3 registered: make it with pull-occurrences --rules=",
+         ATLAS_E3_PULL_RULES$name, call. = FALSE)
+  }
+  cursor <- suppressWarnings(as.numeric(fresh$changes$cursor %||% NA))
+  error <- fresh$changes$last_error
+  if (!isTRUE(cursor > 0) || (length(error) && !is.na(error[[1]]) && nzchar(as.character(error[[1]])))) {
+    stop("the fresh pull's name-change log is missing or was not read to its end: make the pull again", call. = FALSE)
+  }
+  invisible(TRUE)
 }

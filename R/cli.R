@@ -9,6 +9,8 @@ atlas_usage <- function() {
   message("      --chunk-size=N       records per query (default 10000)")
   message("      --max-rows=N         stop after N records (smoke test)")
   message("      --dry-run            print the SQL and exit")
+  message("      --rules=e3-registered  the pull rules paper E3's entry registered, in a data directory")
+  message("                           of its own that holds the drop list (R/occurrences.R)")
   message("  fill-kingdoms      look up every pulled name's kingdom in GBIF once, for the pull's QA")
   message("      --pull=FILE               a pull file (default: this machine's latest)")
   message("      --cap=N                   at most N new names (default 20000)")
@@ -425,7 +427,8 @@ atlas_main <- function(args = commandArgs(trailingOnly = TRUE)) {
         since = flags$since,
         chunk_size = atlas_flag_number(flags, "chunk_size", 10000),
         max_rows = atlas_flag_number(flags, "max_rows", Inf),
-        dry_run = isTRUE(flags$dry_run)
+        dry_run = isTRUE(flags$dry_run),
+        rules = flags$rules
       )
       invisible(0L)
     },

@@ -205,7 +205,7 @@ atlas_label_occurrences <- function(page, names, no_sequence = ATLAS_NO_SEQUENCE
 
 #' How the pull's names came out: records per status and source, and the
 #' commonest record-name to DNA-name changes. Names only, no coordinates.
-atlas_label_audit <- function(labelled, top = 50L) {
+atlas_label_audit <- function(labelled, top = 50L, modelled = atlas_modelled_name) {
   status <- factor(labelled$name_status, levels = ATLAS_LABEL_STATUSES)
   by_status <- as.data.frame(table(status = status), stringsAsFactors = FALSE)
   names(by_status)[2] <- "records"
@@ -227,14 +227,14 @@ atlas_label_audit <- function(labelled, top = 50L) {
   # The names below species that left, each counted.
   speciesish <- atlas_species_level(labelled$scientific_name)
   not_species <- atlas_not_species(labelled$scientific_name)
-  gone <- as.character(labelled$scientific_name)[speciesish & !is.na(not_species)]
+  gone <- as.character(labelled$scientific_name)[speciesish & !is.na(not_species) & !modelled(labelled$scientific_name)]
   gone_names <- sort(unique(gone))
   list(
     rule = paste("a record is named by the single name of its approved .com sequences;",
                  "disagreeing or one-word sequence names leave it out; with none it",
                  sprintf("is %s", if (identical(ATLAS_NO_SEQUENCE_NAME, "keep")) "kept under its record name" else "left out")),
     pulled = nrow(labelled),
-    modelled = sum(atlas_modelled_name(labelled$scientific_name)),
+    modelled = sum(modelled(labelled$scientific_name)),
     not_species = list(
       records = length(gone),
       names = data.frame(name = gone_names, why = atlas_not_species(gone_names),

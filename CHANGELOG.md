@@ -249,6 +249,12 @@ changed and what it means for you.
 
 ### Methods and studies (no change to production fits)
 
+- **A pull by the rules the prospective read-out registered.**
+  `pull-occurrences --rules=e3-registered` keeps the pull rules of
+  2026-10-21 where the ordinary pull's have changed since (the 1 km
+  iNaturalist cutoff, the species-level rule alone, no name left out by
+  kingdom), in a data directory of its own. The read-out scores no other
+  pull. Ordinary pulls are unchanged.
 - **The prospective read-out checks the release it reads before it
   scores.** Its cached release.json and job record must be the store's, and
   every cached object the release lists, and its pull, must have the

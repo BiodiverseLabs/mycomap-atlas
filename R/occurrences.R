@@ -30,7 +30,7 @@ ATLAS_OCCURRENCE_FIELDS <- c(
 )
 
 #' One page of the eligible universe, ordered by id for keyset paging.
-atlas_occurrence_sql <- function(after_id = 0, limit = 20000, since = NULL) {
+atlas_occurrence_sql <- function(after_id = 0, limit = 20000, since = NULL, max_m = ATLAS_MAX_ACCURACY_M) {
   stopifnot(length(after_id) == 1, is.numeric(after_id), after_id >= 0)
   stopifnot(length(limit) == 1, is.numeric(limit), limit > 0)
   if (!is.null(since) && !grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", since)) {
@@ -53,7 +53,7 @@ atlas_occurrence_sql <- function(after_id = 0, limit = 20000, since = NULL) {
      ORDER BY o.id
      LIMIT %d",
     atlas_occurrence_columns_sql(),
-    atlas_status_columns(), atlas_obscured_clause(), atlas_place_clause(),
+    atlas_status_columns(), atlas_obscured_clause(max_m), atlas_place_clause(),
     since_clause, atlas_mo_location_clause(), atlas_mycoportal_location_clause(),
     as.integer(after_id), as.integer(limit)
   )
@@ -350,12 +350,19 @@ atlas_mo_coordinate_sql <- function(axis = c("latitude", "longitude"),
 #' Pull the eligible universe in pages, keeping every page as fetched.
 atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
                                    max_rows = Inf, host = atlas_sql_host(),
-                                   dry_run = FALSE, quiet = FALSE) {
+                                   dry_run = FALSE, quiet = FALSE, rules = NULL) {
+  # NULL for every ordinary pull; the rules of paper E3's entry when named.
+  registered <- atlas_pull_rules(rules)
+  max_m <- if (is.null(registered)) ATLAS_MAX_ACCURACY_M else registered$max_accuracy_m
+  if (!is.null(registered) && (!is.null(since) || is.finite(max_rows))) {
+    stop("a pull by the rules ", registered$name, " is a full pull: give neither --since nor --max-rows", call. = FALSE)
+  }
   if (isTRUE(dry_run)) {
-    cat(atlas_occurrence_sql(0, chunk_size, since), "\n", sep = "")
-    cat(atlas_unvalidated_sql(), "\n", sep = "")
+    cat(atlas_occurrence_sql(0, chunk_size, since, max_m), "\n", sep = "")
+    if (is.null(registered)) cat(atlas_unvalidated_sql(), "\n", sep = "")
     return(invisible(NULL))
   }
+  if (!is.null(registered)) atlas_check_rules_directory(registered)
 
   stamp <- format(Sys.time(), "%Y%m%dT%H%M%SZ", tz = "UTC")
   raw_dir <- atlas_path("raw", "occurrences", stamp)
@@ -374,7 +381,7 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     if (want <= 0) break
 
     page <- atlas_parse_tsv(
-      atlas_run_sql(atlas_occurrence_sql(after_id, want, since), host = host)
+      atlas_run_sql(atlas_occurrence_sql(after_id, want, since, max_m), host = host)
     )
     if (!nrow(page)) {
       complete <- TRUE
@@ -410,9 +417,10 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
 
   labelled <- if (length(chunks)) do.call(rbind, chunks) else atlas_label_occurrences(
     atlas_empty_occurrences(), data.frame(id = character(), species_name = character()))
-  audit <- atlas_label_audit(labelled)
+  modelled <- if (is.null(registered)) atlas_modelled_name else atlas_species_level
+  audit <- atlas_label_audit(labelled, modelled = modelled)
   atlas_write_json(audit, atlas_label_audit_path())
-  occurrences <- labelled[atlas_modelled_name(labelled$scientific_name), , drop = FALSE]
+  occurrences <- labelled[modelled(labelled$scientific_name), , drop = FALSE]
   rownames(occurrences) <- NULL
   atlas_check_occurrences(occurrences)
   occurrences <- atlas_canonicalise_occurrences(occurrences)
@@ -423,12 +431,17 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
   # Then names GBIF matches exactly in another kingdom (R/qa.R), at the same
   # point. A failed lookup leaves nothing out and fails the QA report below,
   # never the pull.
-  kingdoms <- tryCatch(atlas_pull_kingdoms(occurrences$scientific_name), error = function(e) e)
+  # The rules of E3's entry leave no name out by kingdom, and look none up.
+  kingdoms <- if (is.null(registered)) {
+    tryCatch(atlas_pull_kingdoms(occurrences$scientific_name), error = function(e) e)
+  }
   left_out <- atlas_kingdom_left_out(occurrences, if (!inherits(kingdoms, "error")) kingdoms, atlas_kingdom_allow())
   occurrences <- left_out$kept
   # Where the records went, step by step (R/waterfall.R): a full pull only,
   # and a count that fails never fails the pull.
-  waterfall <- if (is.null(since) && !is.finite(max_rows) && isTRUE(complete)) {
+  waterfall <- if (!is.null(registered)) {
+    list(skipped = paste("a pull by the rules", registered$name))
+  } else if (is.null(since) && !is.finite(max_rows) && isTRUE(complete)) {
     tryCatch(
       atlas_waterfall(atlas_waterfall_counts(atlas_pull_windows(bounds, complete), host = host),
                       labelled, mo_left_out, excluded = excluded$info$removed %||% 0L,
@@ -459,7 +472,7 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     records = nrow(occurrences),
     taxa = nrow(taxa),
     # The iNaturalist accuracy cutoff this pull used, in metres.
-    max_accuracy_m = ATLAS_MAX_ACCURACY_M,
+    max_accuracy_m = max_m,
     names = list(rule = audit$rule, pulled = audit$pulled,
                  by_status = stats::setNames(as.list(audit$by_status$records),
                                              audit$by_status$status)),
@@ -479,13 +492,25 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
       records_with_date = sum(!is.na(occurrences[[ATLAS_FIRST_GREEN_FIELD]])),
       latest = if (any(!is.na(occurrences[[ATLAS_FIRST_GREEN_FIELD]]))) max(occurrences[[ATLAS_FIRST_GREEN_FIELD]], na.rm = TRUE)
     ),
-    sql = atlas_occurrence_sql(0, chunk_size, since),
+    sql = atlas_occurrence_sql(0, chunk_size, since, max_m),
     first_green_sql = atlas_first_green_sql(0, 1),
     names_sql = atlas_sequence_names_sql(0, chunk_size)
   )
   if (!is.null(manifest$waterfall$steps)) manifest$waterfall$pulled_at <- manifest$pulled_at
+  if (!is.null(registered)) manifest$rules <- registered
   atlas_write_json(manifest, atlas_path("occurrences", "latest.json", create = TRUE))
   atlas_write_json(taxa, atlas_path("occurrences", "taxa-latest.json", create = TRUE))
+  # A pull by the rules of E3's entry is read by one read-out and nothing
+  # else, so it makes none of what only a release or the site reads: the
+  # not-yet-validated counts, the hidden-place list and the QA report. The
+  # name-change log it needs.
+  if (!is.null(registered)) {
+    atlas_pull_name_changes(host = host, quiet = quiet)
+    if (!quiet) {
+      message(sprintf("pulled %d records by the rules %s -> %s", nrow(occurrences), registered$name, combined))
+    }
+    return(invisible(manifest))
+  }
   # After the pull's own files, and outside its fingerprint: a count that moves
   # every night must never make a model stale, and a failed count must never
   # fail the pull. The last good counts stay until the next one succeeds.
@@ -623,4 +648,50 @@ atlas_status <- function() {
   message("fingerprint: ", substr(manifest$fingerprint, 1, 12))
   message("file:        ", atlas_path("occurrences", manifest$file))
   invisible(manifest)
+}
+
+# ---- a pull by the rules an entry registered --------------------------------
+
+# The pull rules paper E3's entry registered (2026-10-21, "as on Atlas main
+# 0bdb934"), where the ordinary pull's have changed since: iNaturalist records
+# placed to within 1 km, not 2; every name of two words or more at species
+# level as atlas_species_level reads it, with no list of names that are no
+# species; and no name left out by its kingdom. Every other rule is the
+# ordinary pull's. Joins by MycoMap synonymy are undone where the pull is read
+# (atlas_e3_unfold).
+ATLAS_E3_PULL_RULES <- list(
+  name = "e3-registered", as_of = "0bdb934", max_accuracy_m = ATLAS_LEGACY_MAX_ACCURACY_M,
+  names = "species level", other_kingdoms = "kept"
+)
+
+#' The named pull rules, or NULL for the ordinary pull's.
+atlas_pull_rules <- function(name = NULL) {
+  if (is.null(name)) return(NULL)
+  if (!identical(as.character(name), ATLAS_E3_PULL_RULES$name)) {
+    stop("unknown pull rules: ", paste(as.character(name), collapse = ", "), "; only ", ATLAS_E3_PULL_RULES$name,
+         call. = FALSE)
+  }
+  ATLAS_E3_PULL_RULES
+}
+
+#' Refuse a data directory such a pull must not write to: one that holds
+#' anything but a pull's own files (occurrences/, raw/), so never one a
+#' release is fitted, finished or served from; one whose latest pull was made
+#' by other rules; or one without the drop list, which a pull would otherwise
+#' read as nothing to leave out.
+atlas_check_rules_directory <- function(rules, dir = atlas_data_dir()) {
+  other <- setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), c("occurrences", "raw"))
+  if (length(other)) {
+    stop("a pull by the rules ", rules$name, " needs a data directory of its own (ATLAS_DATA_DIR): ", dir,
+         " also holds ", paste(utils::head(other, 5L), collapse = ", "), call. = FALSE)
+  }
+  latest <- atlas_read_manifest()
+  if (!is.null(latest) && !identical(latest$rules$name, rules$name)) {
+    stop("a pull by the rules ", rules$name, " needs a data directory of its own (ATLAS_DATA_DIR): the latest pull in ",
+         dir, " was made by other rules", call. = FALSE)
+  }
+  if (!file.exists(atlas_exclude_path())) {
+    stop("a pull by the rules ", rules$name, " needs the drop list: copy it to ", atlas_exclude_path(), call. = FALSE)
+  }
+  invisible(TRUE)
 }
