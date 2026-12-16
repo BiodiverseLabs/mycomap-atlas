@@ -32,6 +32,22 @@ changed and what it means for you.
   without a find. 404 for a model without one (failed maps, and maps fitted
   before full views), and for every model until the site publishes full
   views; 400 for an unknown view. Added parameter.
+- **`GET /api/taxa/{name}/ensemble.png`** gains `view`: `accessible` (the
+  default, unchanged) or `full`, the combined map's full view, to lay over
+  the ensemble's `full_map.bounds`. Inside the ground the combined map
+  covers it is that map exactly; beyond it each model places a place on its
+  own in-area scale, as its own full view does, with the combined map's
+  weights, hatched where no model knows the conditions. Potential, not
+  range. `layer=map` only (400 with `layer=disagreement`); 404 for a combined
+  map without one and while the site does not publish full views; 400 for
+  an unknown view. Added parameter.
+- **`GET /api/taxa/{name}/ensemble`** gains `full_map` (`map`, `bounds`,
+  `width`, `height`, `md5`, cell counts) when every model in the combined
+  map has a full view, and each member may carry `full_md5`. Version the
+  picture's URL with `v=<md5>`. Absent while the site does not publish full
+  views. Added fields.
+- **`GET /api/status`** gains `fullView`: whether this site publishes full
+  views. Added field.
 - **`GET /api/taxa/{name}/model`** gains `full_map` on strong and weak
   models: the full view's bounds, its cells and how many lie beyond reach. A
   weak model's has no `raster` or `dissimilarity`. Absent for failed models,
@@ -149,9 +165,41 @@ changed and what it means for you.
   every record it renamed (any status or place). `records` and `moved` count
   Atlas's own pull in both kinds of row. Added fields. A rename reaches the next pull
   and the next release; published releases never change.
+- **Synonyms from mycomap.org are one taxon.** Each pull reads .org's synonym
+  list and models records under an earlier name under the name .org files them
+  under now, when that is one species-level taxon; splits stay as they are.
+  On live data about 160 earlier names and 850 records fold, and about 110
+  taxa that were modelled twice become one. Releases carry
+  `occurrences/synonym-merges.json` (earlier name, current name, records, the
+  list's sha256), `GET /api/names/{name}` follows an earlier name to its
+  current one (`renames.json` rows with `source: "org-synonymy"`), and the
+  pull summary gains `synonymy`. Added file and fields; taxon pages under an
+  earlier name are retired with the next release.
 
 ### Maps
 
+- **Combined maps get a full view** (Steve, 2026-12-10), built when a
+  release is finished, from its strong models' full views; a combined map
+  whose models do not all have one yet gets none. The current release is
+  finished again under this rule (finishing version 7), which refits
+  nothing. Taxon pages offer "Everywhere conditions resemble its known
+  sites" for the combined map too, and whenever a drawn map that did not
+  fail is on the page; a map without a full view yet says so.
+- **Maps are drawn in whole 50 km blocks.** A block is drawn only when its
+  whole 50 km square, on one fixed grid shared by every map, lies inside the
+  accessible area. Edges are stepped and pull in by up to about 70 km; the map
+  inside them is unchanged. A map's raster is
+  cropped to its blocks, so its `bounds` lie on block lines, and its counts by
+  state (the model's `regions`, and the per-state answers built from them)
+  count only the drawn cells: "within reach" means the kept blocks. Scores,
+  null tests and grades are unchanged, and full views are not trimmed. The
+  current release is finished again under the new rule (finishing version 6),
+  which refits nothing: each map's area is built again from the records its
+  job fitted it on and used only if it gives exactly the map as stored. A map
+  whose area cannot be built again is taken off (`map: false` in the release's
+  index) until it is fitted again, and the finished release counts these
+  under `finished.not_drawn`. `finish-plan` says beforehand how many there
+  will be.
 - **Zenodo models versions carry an area-of-applicability mask, not the
   index.** Each model's `.aoa.tif` (and `.full.aoa.tif` for a full view) is
   1 where its conditions resemble its training sites, at or below the
@@ -337,6 +385,11 @@ changed and what it means for you.
 
 ### The server
 
+- `./atlas finish-current` finishes the current release on EC2 now, as the
+  nightly would. The nightly, a job run on EC2 and `finish-current` hold the
+  box's orchestrator lock, and one refuses to start while another holds it. A
+  release finished under a later finishing rule counts as finished, and the
+  paper's frozen release is never finished again (`ATLAS_FROZEN_RELEASES`).
 - **A pull's QA is compared with the last pull that was let through**
   (`occurrences/qa-baseline.json`), not with the night before. A stop no
   longer clears itself the next night. It holds the site on its last release

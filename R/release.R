@@ -193,7 +193,7 @@ atlas_release_strong_full_rasters <- function(manifest, grid = "draft") {
 atlas_release_pull_summary <- function(manifest) {
   if (is.null(manifest)) return(NULL)
   manifest[intersect(names(manifest), c("stamp", "pulled_at", "records", "taxa", "fingerprint", "file",
-                                        "max_accuracy_m", "waterfall"))]
+                                        "max_accuracy_m", "waterfall", "synonymy"))]
 }
 
 #' The files a release publishes to its store, relative to the data directory.
@@ -220,6 +220,7 @@ atlas_release_files <- function(grid = "draft") {
     model_files,
     atlas_path("occurrences", "taxa-latest.json"),
     atlas_name_merges_path(),
+    atlas_synonym_merges_path(),
     atlas_renames_path(),
     atlas_public_pull_path(),
     atlas_public_cells_path(),
@@ -577,7 +578,8 @@ atlas_pull_release <- function(store = atlas_store(), grid = "draft", release = 
   is_raster <- function(path) grepl("[.]tif$", path)
   wanted <- if (isTRUE(rasters)) manifest$files else Filter(function(e) !is_raster(e$path), manifest$files)
   # The finish reads full-view rasters of strong maps only (the continent
-  # export); a weak map's are for nothing it builds, so it leaves them.
+  # export and the combined maps' full views); a weak map's are for nothing
+  # it builds, so it leaves them.
   if (identical(full_rasters, "strong")) {
     strong <- atlas_release_strong_full_rasters(manifest, grid)
     wanted <- Filter(function(e) !grepl("[.]full([.]di)?[.]tif$", e$path) || e$path %in% strong, wanted)

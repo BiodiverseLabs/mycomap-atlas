@@ -139,6 +139,95 @@ A pull becomes the baseline when the gate lets it through, before anything is
 fitted, so a night whose QA passes but whose fit then fails has still moved the
 baseline.
 
+### Finishing the current release by hand
+
+Finishing (R/finish.R) is what the nightly does after fitting: it draws every
+map in whole 50 km blocks of its own accessible area (built again from the
+pull its job fitted it on), redraws the pictures, counts by state again and
+rebuilds the combined maps, the Explore index and the prior. It runs on one
+EC2 worker and refits nothing. When finishing changes its rule (a new
+`ATLAS_FINISH_VERSION`), the current release is finished again once, by day
+and under watch, rather than left to a night that a QA stop could cut short:
+
+Before starting, check that nothing else is running on the box: the lock
+below covers the R nightly, a job run on EC2 and `finish-current`, but not
+the nightly's tail (`pull-release`, `build-cards`, `sitemap`), nor
+`build-cards` run by hand, and an orchestrator from an image older than the
+lock holds none. So run `finish-current` only when `atlas-nightly.service`
+is inactive and no `atlas-*` container is running:
+
+```bash
+systemctl is-active atlas-nightly.service   # must say inactive
+docker ps --filter name=atlas- --format '{{.Names}}' | grep -v '^atlas-api$'   # must print nothing
+```
+
+Each step runs under `systemd-run`, so a dropped SSH session does not stop
+it; follow it with `sudo journalctl -fu <unit>`, and start the next only when
+it has ended. The mounts are the nightly's (`nightly.sh`); `finish-plan`
+reads only, so it gets `/data` read-only.
+
+```bash
+# first, read only: how many maps the finish will take off for want of a pull
+sudo systemd-run --unit=atlas-finish-plan --collect -p EnvironmentFile=/etc/atlas/image.env \
+  /bin/sh -c 'exec docker run --rm --name atlas-finish-plan --network host --memory 1g \
+  --env-file /etc/atlas/atlas.env -v /srv/atlas/data:/data:ro "$ATLAS_IMAGE" finish-plan'
+# after a nightly has ended, with the owner's OK for the EC2 run
+sudo systemd-run --unit=atlas-finish --collect -p EnvironmentFile=/etc/atlas/image.env \
+  /bin/sh -c 'exec docker run --rm --name atlas-finish --network host --memory 1g \
+  --env-file /etc/atlas/atlas.env -v /srv/atlas/data:/data \
+  -v /home/atlas/.ssh:/home/atlas/.ssh:ro "$ATLAS_IMAGE" finish-current'
+# then, as the nightly does after it, once atlas-finish has ended
+sudo systemd-run --unit=atlas-pull --collect --wait -p EnvironmentFile=/etc/atlas/image.env \
+  /bin/sh -c 'exec docker run --rm --name atlas-pull --network host --memory 1g \
+  --env-file /etc/atlas/atlas.env -v /srv/atlas/data:/data \
+  -v /home/atlas/.ssh:/home/atlas/.ssh:ro "$ATLAS_IMAGE" pull-release --no-rasters' \
+  && sudo systemctl restart atlas-api
+sudo systemd-run --unit=atlas-cards --collect -p EnvironmentFile=/etc/atlas/image.env \
+  /bin/sh -c 'exec docker run --rm --name atlas-cards --network host --memory 1g \
+  --env-file /etc/atlas/atlas.env -v /srv/atlas/data:/data \
+  -v /home/atlas/.ssh:/home/atlas/.ssh:ro "$ATLAS_IMAGE" build-cards --upload'
+```
+
+`finish-plan` prints how many of the current release's maps have their record
+set in a pull the store keeps, and how many do not. A map not found is taken
+off by the finish (`map: false` in the index) until it is fitted again; a map
+found can still be taken off if the area built from its pull does not give
+exactly the map as stored. The finished release counts both under
+`finished.not_drawn` (`not_found`, `mismatch`), and the finish's log line
+says them.
+
+The nightly, a job run on EC2 and `finish-current` each hold the box's
+orchestrator lock (`/srv/atlas/data/locks/orchestrator`, with `held.json`
+saying who holds it and until when), and `finish-current` refuses to start
+while a nightly or a job holds it. The next nightly finds the release
+finished and skips the step. This change is never deployed while an
+orchestrator from an older image is running.
+
+**A lock left behind.** A run that is killed outright (out of memory, or
+`docker kill`) leaves its lock, and the lock is taken over only once its
+hours plus two have passed: about 11 h after a nightly, but up to 25 h after
+a `run-job-ec2` at `ATLAS_EC2_MAX_HOURS=20`, which would stop the next
+nightly. To clear it by hand, first make sure no orchestrator is running,
+then remove the lock:
+
+```bash
+cat /srv/atlas/data/locks/orchestrator/held.json   # who held it, until when
+systemctl is-active atlas-nightly.service           # must say inactive
+docker ps --filter name=atlas- --format '{{.Names}}' | grep -v '^atlas-api$'   # must print nothing
+sudo rm -r /srv/atlas/data/locks/orchestrator
+```
+
+Map pictures and cards are served with a version in their address and cached
+for a year. Once the first release finished under a new rule is live, purge
+the zone's cache in the Cloudflare dashboard, so cached pictures are refreshed.
+
+**Rolling back to an image older than the finishing rule:** promote the
+release before the finish first (`./atlas promote-release --release=<its
+previous>`; the finished release names it as `previous`), then deploy the
+older image. An older image never runs a nightly while a release finished
+under a newer rule is current. The paper's frozen release
+(`ATLAS_FROZEN_RELEASES`) is never finished again.
+
 To check the alerting itself:
 
 ```bash

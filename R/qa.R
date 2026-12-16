@@ -540,6 +540,27 @@ atlas_qa_report <- function(occurrences, manifest, audit = NULL, privacy = NULL,
                                    why = paste("records by source moved past their limits:", paste(moved, collapse = "; ")),
                                    detail = if (length(below_floor)) list(below_floor = as.list(below_floor)))
 
+  # MycoMap synonymy (R/synonymy.R): what the pull folded, and a warning,
+  # never a stop, when it folded by an older list or by none. The value is
+  # the records folded; the names it joined are in synonym-merges.json.
+  synonymy <- manifest$synonymy
+  if (!is.null(synonymy)) {
+    status <- as.character(synonymy$status %||% "unknown")
+    checks$synonymy <- atlas_qa_check(
+      as.integer(synonymy$folded_records %||% 0L), last("synonymy"), stop = FALSE,
+      detail = Filter(Negate(is.null), list(
+        status = status, sha256 = synonymy$sha256, folded_names = synonymy$folded_names,
+        usable = synonymy$usable,
+        warning = switch(status,
+          held = paste0("the MycoMap synonym list was not read (", synonymy$why,
+                        "); this pull folded by the list read ", synonymy$fetched_at),
+          none = paste0("the MycoMap synonym list was not read (", synonymy$why,
+                        ") and none is held: no names were joined by synonymy"),
+          NULL)
+      ))
+    )
+  }
+
   stops <- names(checks)[vapply(checks, function(c) isTRUE(c$stop), TRUE)]
   list(
     pull = manifest$stamp %||% NA_character_, records = nrow(occurrences), taxa = length(names),

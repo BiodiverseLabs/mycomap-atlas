@@ -114,7 +114,10 @@ export default function Guide() {
             </p>
           </Item>
           <Item sample={<Swatch style={{ background: RANK, opacity: 0.25 }} label="A weak map, drawn faint" />} title="Weak: drawn faint, read as a hint">
-            <p>Shown faint on its taxon page only, with this note:</p>
+            <p>
+              Shown faint on its taxon page, and on the species page on mycomap.org when the species
+              has no strong map, with this note:
+            </p>
             <p className="rounded bg-[#f8f5f0] px-3 py-2 text-sm italic">{gradeNote("weak")}</p>
           </Item>
           <Item sample={<Swatch style={{ background: RANK, opacity: 0.25 }} label="A failed map, drawn faint" />} title="Failed: drawn faint, says little">
@@ -139,7 +142,9 @@ export default function Guide() {
             When a species has two or more strong maps, its page also shows them together:
             the <strong>combined map</strong> averages them, giving more weight to the better
             tested, and <strong>where they disagree</strong> shades the places the methods rate
-            differently. Disagreement is honest uncertainty, not an error.
+            differently. Disagreement is honest uncertainty, not an error. Like each map, the
+            combined map can be shown everywhere conditions resemble the species' known sites, once
+            every map in it has that view.
           </p>
         </section>
 

@@ -1,6 +1,8 @@
 // How much a map's null test vouches for it (R/map.R, atlas_map_grade;
 // Steve, 2026-10-08). Only a strong map makes a claim anywhere; weak and
-// failed maps are drawn faint on their taxon page and nowhere else.
+// failed maps are drawn faint on their taxon page. mycomap.org's species page
+// also draws a weak map, faint, when the taxon has no strong one (Steve,
+// 2026-12-10); a failed map appears nowhere else.
 //
 //   strong    passed against shifted nulls, which keep the taxon's clustering
 //   weak      not shown to beat clustered collecting: better than chance on

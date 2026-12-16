@@ -161,8 +161,9 @@ atlas_map_view_extension <- function(value) {
 
 #' Whether this site publishes full-extent views: ATLAS_FULL_VIEW=on in the
 #' box's settings (Steve, 2026-10-13: off until the full views have no gaps).
-#' Off, the API leaves full_map out of a model and refuses view=full, so the
-#' taxon page shows no toggle; on, both appear, with no code change.
+#' Off, the API leaves full_map out of a model and a combined map (ensemble)
+#' and refuses view=full on map.png and ensemble.png, so the taxon page shows
+#' no toggle; on, both appear, with no code change.
 atlas_full_view_on <- function() {
   tolower(trimws(Sys.getenv("ATLAS_FULL_VIEW", unset = ""))) %in% c("1", "true", "yes", "on")
 }

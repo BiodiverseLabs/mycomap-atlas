@@ -129,7 +129,9 @@ atlas_canonical_names <- function(names) {
 }
 
 #' Records with each name replaced by its taxon's name, the original kept.
-#' Applying it twice changes nothing.
+#' A record a pull folded by MycoMap synonymy (R/synonymy.R) is named from its
+#' synonymy_name, as the pull was made; a pull without that column is read as
+#' it was made too. Applying it twice changes nothing.
 atlas_canonicalise_occurrences <- function(occurrences) {
   if (!nrow(occurrences)) return(occurrences)
   original <- if ("original_name" %in% names(occurrences)) {
@@ -137,18 +139,31 @@ atlas_canonicalise_occurrences <- function(occurrences) {
   } else {
     occurrences$scientific_name
   }
-  canonical <- atlas_canonical_names(original)
+  basis <- original
+  folded <- atlas_synonymy_folded(occurrences)
+  basis[folded] <- occurrences[[ATLAS_SYNONYMY_FIELD]][folded]
+  canonical <- atlas_canonical_names(basis)
   occurrences$original_name <- original
-  occurrences$scientific_name <- unname(canonical[original])
+  occurrences$scientific_name <- unname(canonical[basis])
   occurrences
 }
 
+#' Which records a pull folded by MycoMap synonymy.
+atlas_synonymy_folded <- function(occurrences) {
+  value <- occurrences[[ATLAS_SYNONYMY_FIELD]]
+  if (is.null(value)) return(rep(FALSE, nrow(occurrences)))
+  !is.na(value) & nzchar(value)
+}
+
 #' Every merge made: one row per spelling that was folded into another name.
+#' A record folded by MycoMap synonymy is not a spelling, and is left out.
 atlas_name_merges <- function(occurrences) {
   empty <- data.frame(taxon = character(), spelling = character(), records = integer(),
                       stringsAsFactors = FALSE)
   if (!nrow(occurrences) || !"original_name" %in% names(occurrences)) return(empty)
-  pairs <- occurrences[occurrences$original_name != occurrences$scientific_name,
+  # Folds by MycoMap synonymy are reported on their own (synonym-merges.json).
+  pairs <- occurrences[occurrences$original_name != occurrences$scientific_name &
+                         !atlas_synonymy_folded(occurrences),
                        c("scientific_name", "original_name"), drop = FALSE]
   if (!nrow(pairs)) return(empty)
   counts <- stats::aggregate(list(records = rep(1L, nrow(pairs))),
@@ -171,6 +186,7 @@ atlas_refresh_names <- function(quiet = FALSE) {
   atlas_write_json(atlas_add_sites(atlas_taxon_fingerprints(occurrences), occurrences),
                    atlas_path("occurrences", "taxa-latest.json", create = TRUE))
   atlas_write_json(merges, atlas_name_merges_path())
+  atlas_write_synonym_merges(occurrences, atlas_read_manifest()$synonymy$sha256 %||% NA_character_)
   if (!isTRUE(quiet)) {
     message(length(unique(merges$taxon)), " taxa gathered ", nrow(merges), " other spellings (",
             sum(merges$records), " records); report: ", atlas_name_merges_path())

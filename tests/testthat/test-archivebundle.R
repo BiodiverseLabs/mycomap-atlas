@@ -19,6 +19,7 @@ every_kind_data <- function() {
   dir.create(ensemble, recursive = TRUE, showWarnings = FALSE)
   writeLines("combined raster", file.path(ensemble, "amanita-muscaria.tif"))
   writeLines("combined map", file.path(ensemble, "amanita-muscaria.png"))
+  writeLines("combined full view", file.path(ensemble, "amanita-muscaria.full.png"))
   atlas_write_json(list(taxon = "Amanita muscaria", models = 2), file.path(ensemble, "amanita-muscaria.json"))
   atlas_write_json(list(list(from = "Amanita muscaria var. x", to = "Amanita muscaria")), atlas_renames_path())
   atlas_write_json(list(list(name = "Amanita muscaria", spellings = list("Amanita muscaria "))), atlas_name_merges_path())
@@ -46,7 +47,8 @@ test_that("every file a release publishes has a place in the models bundle", {
     placed <- c(unlist(lapply(plan$tars, function(t) t$paths)), names(plan$singles), plan$here, plan$excluded)
     expect_setequal(placed, paths)
     expect_setequal(plan$tars[["maps-ensemble.tar"]]$paths,
-                    c("models/draft/ensemble/amanita-muscaria.tif", "models/draft/ensemble/amanita-muscaria.png"))
+                    c("models/draft/ensemble/amanita-muscaria.tif", "models/draft/ensemble/amanita-muscaria.png",
+                      "models/draft/ensemble/amanita-muscaria.full.png"))
     expect_true("models/draft/ensemble/amanita-muscaria.json" %in% plan$tars[["scores.tar.gz"]]$paths)
     expect_equal(plan$singles[["occurrences/renames.json"]], "renames.json")
     expect_equal(plan$singles[["occurrences/name-merges.json"]], "name-merges.json")
@@ -99,7 +101,8 @@ test_that("the bundle carries the combined maps, renames, name merges and the Ex
     expect_true(all(c("maps-ensemble.tar", "renames.json", "name-merges.json", "explore-index-20km.tsv.gz",
                       "explore-index-20km.json") %in% names(bundle$sources)))
     expect_setequal(utils::untar(bundle$sources[["maps-ensemble.tar"]], list = TRUE),
-                    c("models/draft/ensemble/amanita-muscaria.tif", "models/draft/ensemble/amanita-muscaria.png"))
+                    c("models/draft/ensemble/amanita-muscaria.tif", "models/draft/ensemble/amanita-muscaria.png",
+                      "models/draft/ensemble/amanita-muscaria.full.png"))
     here <- utils::read.delim(gzfile(bundle$sources[["explore-index-20km.tsv.gz"]]), stringsAsFactors = FALSE)
     expect_equal(here, atlas_archive_here_table(tiny_here_index()), ignore_attr = TRUE)
     # No archive file is the R-only .rds.

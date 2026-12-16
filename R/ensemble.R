@@ -18,6 +18,16 @@
 #
 # Ensembles are built after the models, from their stored rasters, and are
 # built again whenever a member's raster changes; each member's md5 is kept.
+#
+# A combined map has a full view too (Steve, 2026-12-10), as a strong map
+# does (R/fullextent.R): <slug>.full.png, described by full_map in its JSON,
+# built from the members' .full.tif and .full.di.tif when every member keeps
+# them. Inside the ground the combined map covers it is that map, cell for
+# cell. Beyond it each member places a cell on its own in-area scale, as its
+# own full view does (atlas_percentile_in), leaves it out where the cell is
+# outside its area of applicability, and the members are weighted as they are
+# here. Only the web map's full view reads it: the counts by state, the here
+# index, the prior, the sitemap and best-map read the default files.
 
 ATLAS_ENSEMBLE_MIN_MEMBERS <- 2L
 # The disagreement map runs from clear (members agree) to this colour at 0.5.
@@ -42,15 +52,28 @@ atlas_ensemble_members <- function(name, grid = "draft") {
     weight <- if (is.finite(auc)) max(0, auc - 0.5) else 0
     if (weight <= 0) return(NULL)
     dissimilarity <- atlas_model_path(name, grid, ".di.tif", algorithm)
+    full <- atlas_ensemble_member_full(name, grid, algorithm)
     list(
       algorithm = algorithm, weight = round(weight, 4), auc_mean = auc,
       map_strength = as.numeric(metrics$map_strength %||% atlas_map_strength(metrics$null, metrics$skill)),
       raster = raster, md5 = unname(tools::md5sum(raster)),
       dissimilarity = if (file.exists(dissimilarity)) dissimilarity,
-      threshold = as.numeric(metrics$applicability$threshold %||% NA)
+      threshold = as.numeric(metrics$applicability$threshold %||% NA),
+      full = full, full_md5 = full$md5
     )
   })
   Filter(Negate(is.null), members)
+}
+
+#' A member's full-extent rasters (R/fullextent.R), when it keeps them: a
+#' strong map fitted or refreshed since full views were drawn does. NULL
+#' otherwise. md5 is the suitability raster's, kept so a full view redrawn
+#' on its own (R/fullrefresh.R) builds the combined full view again.
+atlas_ensemble_member_full <- function(name, grid, algorithm) {
+  paths <- atlas_model_path(name, grid, ATLAS_FULL_EXTS[1:2], algorithm)
+  if (!file.exists(paths[[1]])) return(NULL)
+  list(raster = paths[[1]], md5 = unname(tools::md5sum(paths[[1]])),
+       dissimilarity = if (file.exists(paths[[2]])) paths[[2]])
 }
 
 #' Combine members' surfaces into the ensemble's layers.
@@ -94,6 +117,106 @@ atlas_ensemble_layers <- function(surfaces, dissimilarity, thresholds, weights) 
   out
 }
 
+#' A raster on another's grid: a window of the same grid is extended to it,
+#' anything else resampled to it, nearest cell.
+atlas_on_grid <- function(raster, template) {
+  out <- terra::crop(terra::extend(raster, template), template)
+  if (!terra::compareGeom(out, template, stopOnError = FALSE)) {
+    out <- terra::resample(raster, template, method = "near")
+  }
+  out
+}
+
+#' The combined map's full view, on the members' full grid: rank and known,
+#' as atlas_ensemble_layers makes them.
+#'
+#' default is the combined map's own layers. Wherever it has a cell (some
+#' member's map holds it), the full view is those layers, value for value.
+#' Beyond, each member's full raster is placed on that member's in-area scale
+#' (its ranks among its own cells inside its area of applicability, as its
+#' single full view is: atlas_full_map_layers), cells above the member's
+#' threshold on its full index are left to the others, and the members are
+#' averaged with the ensemble's weights. A cell some member has a value for
+#' but none knows is hatched (rank NA, known 0).
+atlas_ensemble_full_layers <- function(default, surfaces, dissimilarity, thresholds, weights,
+                                       full, full_dissimilarity) {
+  template <- full[[1]]
+  n <- terra::ncell(template)
+  default <- atlas_on_grid(default, template)
+  default_rank <- terra::values(default[["rank"]], mat = FALSE)
+  default_known <- terra::values(default[["known"]], mat = FALSE)
+  in_area <- is.finite(default_known)
+  ranks <- matrix(NA_real_, nrow = n, ncol = length(full))
+  any_value <- rep(FALSE, n)
+  for (i in seq_along(full)) {
+    threshold <- thresholds[[i]]
+    own <- terra::values(atlas_on_grid(surfaces[[i]], template), mat = FALSE)
+    inside <- is.finite(own)
+    if (!is.null(dissimilarity[[i]]) && is.finite(threshold)) {
+      index <- terra::values(atlas_on_grid(dissimilarity[[i]], template), mat = FALSE)
+      inside <- inside & !(is.finite(index) & index > threshold)
+    }
+    values <- terra::values(atlas_on_grid(full[[i]], template), mat = FALSE)
+    beyond <- !in_area & is.finite(values)
+    any_value <- any_value | beyond
+    ranked <- beyond
+    if (!is.null(full_dissimilarity[[i]]) && is.finite(threshold)) {
+      index <- terra::values(atlas_on_grid(full_dissimilarity[[i]], template), mat = FALSE)
+      ranked <- ranked & !(is.finite(index) & index > threshold)
+    }
+    ranks[ranked, i] <- atlas_percentile_in(values[ranked], own[inside])
+  }
+  known <- is.finite(ranks)
+  w <- matrix(weights, nrow = n, ncol = length(full), byrow = TRUE) * known
+  total <- rowSums(w)
+  filled <- ranks
+  filled[!known] <- 0
+  beyond_rank <- ifelse(total > 0, rowSums(w * filled) / total, NA_real_)
+  beyond_known <- ifelse(any_value, total / sum(weights), NA_real_)
+  out <- terra::rast(template, nlyrs = 2)
+  terra::values(out) <- cbind(ifelse(in_area, default_rank, beyond_rank),
+                              ifelse(in_area, default_known, beyond_known))
+  names(out) <- c("rank", "known")
+  out
+}
+
+#' Draw a combined map's full view and say what it holds: the picture
+#' (<slug>.full.png), where it sits, its size and its md5, which the site
+#' puts in the picture's URL.
+atlas_write_ensemble_full_map <- function(name, grid, members, default) {
+  started <- Sys.time()
+  layers <- atlas_ensemble_full_layers(
+    default,
+    lapply(members, function(m) terra::rast(m$raster)),
+    lapply(members, function(m) if (!is.null(m$dissimilarity)) terra::rast(m$dissimilarity)),
+    vapply(members, function(m) m$threshold, numeric(1)),
+    vapply(members, function(m) m$weight, numeric(1)),
+    lapply(members, function(m) terra::rast(m$full$raster)),
+    lapply(members, function(m) if (!is.null(m$full$dissimilarity)) terra::rast(m$full$dissimilarity))
+  )
+  rank <- terra::values(layers[["rank"]], mat = FALSE)
+  known <- terra::values(layers[["known"]], mat = FALSE)
+  # Hatched as the combined map is: ground with a value that no member knows.
+  drawable <- terra::rast(layers, nlyrs = 2)
+  terra::values(drawable) <- cbind(rank, ifelse(is.finite(known), as.numeric(!is.finite(rank)), NA_real_))
+  names(drawable) <- c("rank", "outside")
+  in_area <- is.finite(terra::values(atlas_on_grid(default[["known"]], layers), mat = FALSE))
+  path <- atlas_ensemble_path(name, grid, ".full.png")
+  # Drawn as a single full view is: over the cells with data, at about the
+  # grid's 5 km (R/fullextent.R atlas_write_full_map).
+  drawn <- atlas_write_map_png(layers[["rank"]], path, layers = terra::trim(drawable),
+                               max_pixels = ATLAS_FULL_MAX_PIXELS, trim = TRUE)
+  unlink(paste0(drawn$path, ".aux.xml"))
+  list(
+    map = basename(drawn$path), bounds = drawn$bounds, width = drawn$width, height = drawn$height,
+    md5 = unname(tools::md5sum(drawn$path)),
+    cells = sum(is.finite(known)),
+    beyond_reach = sum(is.finite(known) & !in_area),
+    beyond_reach_ranked = sum(is.finite(rank) & !in_area),
+    seconds = round(as.numeric(difftime(Sys.time(), started, units = "secs")), 1)
+  )
+}
+
 #' Draw the disagreement layer: clear where the members agree, brown where
 #' they are at opposite ends.
 atlas_write_disagreement_png <- function(disagreement, path, max_pixels = 1600) {
@@ -111,15 +234,28 @@ atlas_write_disagreement_png <- function(disagreement, path, max_pixels = 1600) 
 #' Whether a stored ensemble was built from exactly these members.
 atlas_ensemble_is_current <- function(metrics, members) {
   if (is.null(metrics) || !length(metrics$members)) return(FALSE)
-  stored <- vapply(metrics$members, function(m) paste(m$algorithm, m$md5), character(1))
-  now <- vapply(members, function(m) paste(m$algorithm, m$md5), character(1))
-  setequal(stored, now) && file.exists(atlas_ensemble_path(metrics$taxon, metrics$grid %||% "draft"))
+  grid <- metrics$grid %||% "draft"
+  # A member's full raster counts as its map does: a full view drawn since
+  # (or none any more) builds the combined one again.
+  stored <- vapply(metrics$members, function(m) paste(m$algorithm, m$md5, m$full_md5 %||% ""), character(1))
+  now <- vapply(members, function(m) paste(m$algorithm, m$md5, m$full$md5 %||% ""), character(1))
+  full_now <- atlas_ensemble_full_wanted(members)
+  setequal(stored, now) && file.exists(atlas_ensemble_path(metrics$taxon, grid)) &&
+    identical(full_now, !is.null(metrics$full_map)) &&
+    (!full_now || file.exists(atlas_ensemble_path(metrics$taxon, grid, ".full.png")))
+}
+
+#' Whether a combined map gets a full view: when every member keeps its full
+#' rasters. With one missing, the ground beyond would be ranked by the others
+#' alone, a different map from the one shown inside.
+atlas_ensemble_full_wanted <- function(members) {
+  length(members) > 0L && all(vapply(members, function(m) !is.null(m$full), logical(1)))
 }
 
 #' Remove a taxon's ensemble files.
 atlas_remove_ensemble <- function(name, grid = "draft") {
-  paths <- atlas_ensemble_path(name, grid, c(".json", ".tif", ".png", ".disagreement.png",
-                                              ".png.aux.xml", ".disagreement.png.aux.xml"))
+  paths <- atlas_ensemble_path(name, grid, c(".json", ".tif", ".png", ".disagreement.png", ".full.png",
+                                              ".png.aux.xml", ".disagreement.png.aux.xml", ".full.png.aux.xml"))
   existed <- file.exists(paths)
   unlink(paths[existed])
   invisible(any(existed))
@@ -156,6 +292,16 @@ atlas_build_ensemble <- function(name, grid = "draft", force = FALSE) {
                                dissimilarity = outside, threshold = 0.5)
   disagreement <- atlas_write_disagreement_png(layers[["disagreement"]],
                                                atlas_ensemble_path(name, grid, ".disagreement.png"))
+  # The full view, when every member has one; a failure leaves the combined
+  # map as it is, without one, rather than losing it.
+  full_png <- atlas_ensemble_path(name, grid, ".full.png")
+  full_map <- if (atlas_ensemble_full_wanted(members)) {
+    tryCatch(atlas_write_ensemble_full_map(name, grid, members, layers), error = function(e) {
+      message("  combined full view failed for ", name, ": ", conditionMessage(e))
+      NULL
+    })
+  }
+  if (is.null(full_map)) unlink(c(full_png, paste0(full_png, ".aux.xml")))
   spread <- terra::values(layers[["disagreement"]], mat = FALSE)
   spread <- spread[is.finite(spread)]
   known <- terra::values(layers[["known"]], mat = FALSE)
@@ -164,7 +310,10 @@ atlas_build_ensemble <- function(name, grid = "draft", force = FALSE) {
   metrics <- list(
     taxon = name, grid = grid,
     method = "weighted mean of members' ranks inside their areas of applicability; weight = blocked AUC - 0.5",
-    members = lapply(members, function(m) m[c("algorithm", "weight", "auc_mean", "map_strength", "md5")]),
+    # full_md5 only for a member with a full view.
+    members = lapply(members, function(m) {
+      Filter(Negate(is.null), m[c("algorithm", "weight", "auc_mean", "map_strength", "md5", "full_md5")])
+    }),
     map_strength = round(sum(weights * vapply(members, function(m) m$map_strength, numeric(1))) /
                            sum(weights), 3),
     known_share = if (length(known)) round(mean(known > 0), 4) else NA_real_,
@@ -175,6 +324,7 @@ atlas_build_ensemble <- function(name, grid = "draft", force = FALSE) {
     raster = basename(raster),
     built_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   )
+  if (!is.null(full_map)) metrics$full_map <- full_map
   atlas_write_json(metrics, json)
   metrics
 }
