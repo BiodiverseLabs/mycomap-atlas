@@ -342,3 +342,119 @@ read by any of these jobs.
     does not touch the scorer's arithmetic, the kernels, the test finds or
     the pull rules. Because it changes read-out code after registration, it
     gets its own dated Implementation note before the read-out.
+- **Implementation note, 2026-12-22, before the read-out pull and before any
+  outcome look: the read-out pull keeps the registered pull rules, and the
+  read-out checks what it reads.** Code changed after registration; what E3
+  measures is unchanged.
+  - **Pull rules changed on Atlas main since 0bdb934, and what E3 does.** The
+    entry fixes the pull rules "as on Atlas main 0bdb934" and makes any other
+    change a dated deviation. Four changes to which records a pull keeps, or
+    how it names them, were made afterwards for the maps, with no E3 outcome
+    seen:
+    - b846508 (2026-11-05): sections, rank words and names that are no taxon
+      leave the pull;
+    - 88d7d67 (2026-11-05): names GBIF matches exactly in another kingdom
+      leave the pull;
+    - 0206f7e (2026-11-19): an iNaturalist record is kept when placed to
+      within 2 km, no longer 1 km;
+    - 612ae3d (2026-12-09): a record under an earlier name is filed under the
+      name MycoMap uses now.
+    The read-out pull is made by the registered rules instead
+    (`pull-occurrences --rules=e3-registered`): the 1 km cutoff, the
+    species-level rule as it was, no name joined to another, and no name left
+    out by kingdom. Its manifest records them, and the read-out refuses a pull
+    that does not. The join is skipped when the pull is made, not only undone
+    when it is read, because the ordinary pull leaves out other kingdoms' names
+    after joining: a record can leave under the name it was joined to, and
+    reading the pull without its joins cannot bring it back. The read-out can
+    still undo joins (`atlas_e3_unfold`) and records how many it undid
+    (`synonymy_undone`); since the pull makes none, it is expected to read 0
+    records joined and 0 finds renamed.
+  - **How that was checked, and what the check covered.** Every package
+    function the pull reaches was compared between 0bdb934 and the merged
+    commit, and every commit since 0bdb934 that touches the pull's code was
+    read: the drop-list keys (68d8ad6, b0154b2), the QA report and its stops,
+    the not-yet-validated counts, the kingdom lookup, the hidden-place list
+    (497810c, cb0bfff, and 8f9065c with its exact revert e708ae2), the
+    record-by-record waterfall, and the names query, rewritten for speed in
+    82b5865 (2026-10-29, after 0bdb934). None of them changes which records a
+    pull by these rules keeps or how it names them: they count, report or
+    stop without removing rows, are not run by such a pull, or, for the names
+    query, name exactly the same records by that commit's own tests against
+    Postgres. On made-up records, the registered commit's own code and the
+    merged code gave the same pull file, byte for byte, from the same record
+    query. The Mushroom Observer rules (a record placed by its point, or by
+    the centre of a location box whose half-diagonal is at most 5 km, and one
+    with no cached answer left out) sit in that query and in mycomap.org's view atlas.mo_points, whose
+    live definition was read on 2026-12-22 and is the one last changed on
+    2026-10-12. The drop list is applied by the same rule; its content is the
+    box's own list, as the entry says (see below). What this cannot cover is
+    mycomap.org's data itself, which a pull reads as it finds it.
+  - **What has and has not been run.** The pull by these rules, the refusals
+    and the checks above have been run on made-up records only. The read-out
+    pull is the first run against mycomap.org.
+  - **The scoring date.** The entry gives the scoring run as about
+    2026-12-16. The read-out pull is made after this note is registered, and
+    scored after it; its date and time are those in the pull's manifest
+    (`pulled_at`), which the read-out's results carry. The delay came from
+    finding the pull-rule changes above and waiting for Steve's go, not from
+    any E3 outcome. The window is unchanged: a record is a test find when its
+    first validation, as the pull reads it, falls from 2026-10-14 to
+    2026-12-15 and it is not in the release's own pull. The pull reads each
+    record as it stands on the day it is made, so a record validated in the
+    window but since un-validated, removed from mycomap.org, or placed less
+    exactly than the rules allow is not in it and is not a find. A rename or respelling that
+    .org's name-change log dates after a find's first validation is undone, as
+    registered; a merge, a split, or a change logged on the validation day
+    itself keeps the find apart, and each find kept apart is counted by why.
+  - **The cache check promised on 2026-11-24.** Before it scores anything, the
+    read-out fetches release.json and the job record from the store again and
+    compares their sha256 with the cached copies, and checks that every cached
+    object the release lists, and the release's pull, hashes to the sha256 the
+    release gives. Any difference stops it with nothing scored. An object not
+    yet cached is checked when fetched, as before. The settings record the
+    number checked (`cache_check`). The check is in the scorer (R/studye3.R,
+    `atlas_e3_check_cache`), not in the shared tracker code.
+  - **The drop list's entries added after registration.** The list grew by six
+    entries on 2026-11-14 for a plant exclusion decided on other grounds, with
+    no E3 outcome seen; the read-out reports their removals separately. Every
+    pull now records its drop-list removals by the day each entry was added: a
+    change to what every pull records, not to which rows it keeps. The
+    read-out gives, beside the list's hash and total, the rows removed by
+    entries the list held on 2026-10-21, by entries added after that day, and
+    by undated entries (expected 0), and stops if they do not add up to the
+    total (`exclusions_by_registration`).
+  - **The name-change log.** The read-out refuses a pull whose name-change log
+    is missing or was not read to its end. Before, it would have scored finds
+    under today's names without saying so.
+  - **The read-out commit.** The entry says the read-out runs at a commit that
+    adds only the study-score mode. It carries more: the changes above, and
+    study-score's later additions for E2, E6a and E9. One of those writes an
+    `exploratory` part into the results (the hypotheses by number of sites,
+    and each model's null-test z). The entry did not register it; it is
+    exploratory and does not enter H3a, H3b or H3c, which are computed as
+    registered: on a made-up fixture the registered read-out code (44d007a)
+    and the merged code gave the same finds, places and estimates for all
+    three.
+  - **The kernel jobs' ids.** The command under Runs lists them without their
+    `study-` prefix; the read-out is run with the full ids
+    (study-20261021T052559Z-eff180db, study-20261021T185333Z-a972d74e,
+    study-20261025T145556Z-26f877fe). The jobs are the same three.
+  - **Unchanged.** The design, the hypotheses, the maps and their grades, the
+    test finds and how they are chosen, the kernels, and the window, 2026-10-14
+    to 2026-12-15.
+  - **A correction.** An earlier draft of this note (2026-12-11, never
+    registered) said the pull rules E3 reads under were the registered ones
+    once the synonymy join was undone. That was wrong: the other three changes
+    had been missed. They were found on 2026-12-16 by comparing the pull code
+    with 0bdb934, before any read-out pull was made.
+  - **When, and by whom.** The code is mycomap-atlas commits b0154b2,
+    4b56c5c, 0c19c7e, bc2e34b and 8a1e127, on Atlas main since a fast-forward
+    to 8a1e12766555da207dc463c21b15ffc6f6ad686a at 02:49:50 UTC 2026-12-22,
+    with Steve's OK. No E3 outcome had been looked at.
+    - The method lane, as of 03:02 UTC 2026-12-22: it has run no E3 read-out,
+      no counts-only look and no pull for the read-out, has seen no count,
+      rank, share or score of any E3 test find, and built and tested these
+      changes on made-up records only.
+    - The operations lane, from its run log, as of 02:50 UTC 2026-12-22: it has run no E3 read-out and no counts-only look, has made no pull for the read-out, and has seen no count, rank, share or score of any E3 test find. What it has run for E3 are the distance-kernel jobs of 21 and 25 October (study-20261021T052559Z-eff180db, study-20261021T185333Z-a972d74e, study-20261025T145556Z-26f877fe, and the lost attempt study-20261021T142054Z-a972d74e), from which it saw how many kernels were built and which did not match the release's folds and blocks; since 25 November, code review and test runs of feat/e3-readout-checks on fixtures; and, on Steve's word on 22 December, the fast-forward of Atlas main to 8a1e12766555da207dc463c21b15ffc6f6ad686a at 02:49:50 UTC.
+    - The paper lane, from its decision log, as of 02:51 UTC 2026-12-22: it has run no E3 read-out, no counts-only look and no pull for the read-out, has been sent none, and has seen no count, rank, share or score of any E3 test find. Its work on E3 has been the entry's text: the registration, the dated notes, the kernel jobs' counts as logged under Runs, and drafts of this note.
