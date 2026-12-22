@@ -22,7 +22,9 @@
 #                  sequences, in parts by why (R/labels.R): disagree,
 #                  no_named_sequence, genus_only, a rank word, no taxon
 #   excluded       the box's drop list (R/exclude.R)
-#   other_kingdom  names GBIF matches exactly in another kingdom (R/qa.R)
+#   other_kingdom  names GBIF matches exactly in another kingdom, and names it
+#                  places in one less surely, set aside (R/qa.R): left_out,
+#                  set_aside
 #
 # and used is what is left: the pull's records. pulled is what the pull's
 # query returned, before the name step.
@@ -153,8 +155,8 @@ atlas_waterfall_id <- function(x) {
 #'
 #' counts is atlas_waterfall_counts; labelled the pull's rows with their names
 #' (atlas_label_occurrences); mo_left_out the manifest's; excluded and kingdom
-#' the rows removed by the drop list and by kingdom; used the records the
-#' pull keeps.
+#' the rows removed by the drop list and by kingdom (kingdom: one count, or
+#' c(left_out =, set_aside =)); used the records the pull keeps.
 atlas_waterfall <- function(counts, labelled, mo_left_out, excluded, kingdom, used,
                             max_m = ATLAS_MAX_ACCURACY_M) {
   total <- function(column) sum(counts[[column]])
@@ -212,7 +214,11 @@ atlas_waterfall <- function(counts, labelled, mo_left_out, excluded, kingdom, us
     step("other_coarse", sum(remainder), place_parts),
     step("name", length(named), name_parts),
     step("excluded", excluded),
-    step("other_kingdom", kingdom)
+    # One number (the names that left), or both parts: those that left as
+    # exactly another kingdom and those set aside as maybe one.
+    if (length(kingdom) > 1L) {
+      step("other_kingdom", sum(kingdom), list(part("left_out", kingdom[["left_out"]]), part("set_aside", kingdom[["set_aside"]])))
+    } else step("other_kingdom", kingdom)
   )
   list(
     version = 1L,

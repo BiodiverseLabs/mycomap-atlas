@@ -120,6 +120,30 @@ test_that("a taxon that drops under the line is retired from the release", {
   expect_false(any(vapply(release$index, function(e) e$taxon == "Taxon C", logical(1))))
 })
 
+test_that("a taxon with a map that a later pull sets aside as maybe a plant loses its map that night, and an allow-listed one is fitted again", {
+  skip_if_not_installed("terra")
+  store <- fresh_store()
+  boss <- machine()
+  on_machine(boss, orchestrator_data(synthetic_occurrences(TAXA)))
+  full_cycle(store, boss)
+
+  occurrences <- synthetic_occurrences(TAXA)
+  kingdoms <- stats::setNames(ifelse(unique(occurrences$scientific_name) == "Taxon C", "Plantae", "Fungi"),
+                              unique(occurrences$scientific_name))
+  aside <- atlas_kingdom_left_out(occurrences, kingdoms)
+  expect_equal(aside$set_aside$names$name, "Taxon C")
+  on_machine(boss, orchestrator_data(aside$kept))
+  job <- on_machine(boss, atlas_plan_job(store, algorithms = c("maxnet", "rf"), quiet = TRUE))
+  expect_setequal(vapply(job$retire, function(r) r$taxon, ""), "Taxon C")
+  release <- on_machine(boss, atlas_finish_job(store, job$id, quiet = TRUE))
+  expect_false(any(grepl("taxon-c", release_paths(release))))
+
+  # On the allow list its records come back, and the next plan fits it again.
+  on_machine(boss, orchestrator_data(atlas_kingdom_left_out(occurrences, kingdoms, allow = "Taxon C")$kept))
+  again <- on_machine(boss, atlas_plan_job(store, algorithms = c("maxnet", "rf"), quiet = TRUE))
+  expect_setequal(vapply(again$tasks, function(t) t$taxon, ""), "Taxon C")
+})
+
 test_that("a limited job fits only the richest taxa that need it, and leaves the rest for later", {
   skip_if_not_installed("terra")
   store <- fresh_store()

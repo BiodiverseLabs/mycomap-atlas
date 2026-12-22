@@ -108,6 +108,17 @@ in its `qa-<stamp>.json` and in the nightly's journal. If one is a fungus, add i
 to `occurrences/kingdom-allow.txt`: it comes back with the next pull. Once read,
 clear the note with `sudo /usr/local/lib/atlas/alert.sh --ok pull-left-out`.
 
+The same note names, marked `set aside`, each new name GBIF places outside fungi
+and slime moulds less surely than that: a code answered by a plant genus, or a
+species GBIF knows only by its genus. Its records are left out of that pull and
+the night goes on; it is named in `qa-<stamp>.json` (`kingdom_set_aside`) every
+night it stays set aside. A name that had a map loses it that night. If it is a
+fungus, add it to `occurrences/kingdom-allow.txt`; otherwise leave it, and it
+stays set aside. The note is written when the pull is made, so it shows on a
+night that ran to the end. The night stops instead (`kingdom_set_aside`) when
+more than 25 names, more than 100 records, or more than 10 records of one name
+are set aside: that looks like a fault in the lookup, not a few odd names.
+
 ### When the pull's QA stops
 
 A pull whose QA report stops (`R/qa.R`) plans nothing. The nightly fails, so it

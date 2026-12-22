@@ -23,7 +23,7 @@ rules_records <- function() {
 # A pull through a stand-in for the SQL route: what it asked, and its manifest.
 # GBIF knows the plant; the hidden-place, unvalidated and waterfall queries
 # answer as an empty .org would.
-rules_pull <- function(..., records = rules_records(), log_fails = FALSE, drop_list = TRUE) {
+rules_pull <- function(..., records = rules_records(), log_fails = FALSE, drop_list = TRUE, unsure = character()) {
   asked <- character()
   kingdoms_asked <- 0L
   if (isTRUE(drop_list)) {
@@ -34,7 +34,7 @@ rules_pull <- function(..., records = rules_records(), log_fails = FALSE, drop_l
   testthat::local_mocked_bindings(
     atlas_pull_kingdoms = function(names) {
       kingdoms_asked <<- kingdoms_asked + 1L
-      structure(stats::setNames(ifelse(unique(names) == "Quercus alba", "Plantae", "Fungi"), unique(names)),
+      structure(stats::setNames(ifelse(unique(names) %in% c("Quercus alba", unsure), "Plantae", "Fungi"), unique(names)),
                 exact = "Quercus alba")
     },
     atlas_run_sql = function(sql, host = NULL) {
@@ -114,6 +114,23 @@ test_that("a record whose joined name is another kingdom's leaves the ordinary p
     expect_false(ATLAS_E3_JOIN_FIELD %in% names(read))
     expect_equal(run$manifest$synonymy$folded_records, 0L)
     expect_equal(atlas_e3_unfold(read)$records, 0L)
+  })
+})
+
+test_that("a name the ordinary pull sets aside as maybe a plant stays in a pull by E3's registered rules", {
+  records <- rules_records()
+  records$scientific_name[[2]] <- "Amanita sp. 'IN01'"
+  with_data_dir({
+    run <- rules_pull(records = records, unsure = "Amanita sp. 'IN01'")
+    expect_false("2" %in% atlas_read_occurrences()$id)
+    expect_equal(run$manifest$kingdom_set_aside$records, 1L)
+  })
+  with_data_dir({
+    run <- rules_pull(rules = rules_name, records = records, unsure = "Amanita sp. 'IN01'")
+    read <- atlas_read_occurrences()
+    expect_identical(read$scientific_name[read$id == "2"], "Amanita sp. 'IN01'")
+    expect_equal(run$kingdoms_asked, 0L)
+    expect_equal(run$manifest$kingdom_set_aside$records, 0L)
   })
 })
 

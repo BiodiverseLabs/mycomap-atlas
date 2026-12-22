@@ -81,6 +81,15 @@ test("every part the pull can send has words, and a remainder source is named fr
   assert.equal(rows.at(-1)!.left, d.used);
 });
 
+test("the kingdom step names the records that left and those set aside", () => {
+  const d = clone(FLOW_FIXTURE);
+  d.steps.push({ id: "other_kingdom", removed: 3, parts: [{ id: "left_out", count: 1 }, { id: "set_aside", count: 2 }] });
+  d.used -= 3;
+  const row = flowRows(d)!.find((r) => r.id === "other_kingdom")!;
+  assert.deepEqual(row.parts.map((p) => p.label), ["named as a species of another kingdom", "set aside until a person checks the name"]);
+  assert.equal(flowAddsUp(d), true);
+});
+
 test("a part of 0 is not listed, but still counts toward the sum", () => {
   const d = clone(FLOW_FIXTURE);
   d.steps.find((s) => s.id === "name")!.parts!.push({ id: "rank_above_species", count: 0 });
