@@ -1,0 +1,9 @@
+{
+  "about": "Why a combined map has no full view yet, said the same by the API (ensemble.png?view=full, R/ensemble.R atlas_combined_full_view_reason) and the taxon page (web/src/lib/mapView.ts combinedFullViewNote). {models} is the labels of the models without a full view, joined with commas and the last with and_last.",
+  "combined": {
+    "every_member": "every model in it has its full view, and the combined map's comes with the next rebuild of the maps",
+    "waits_one": "the combined map's full view waits for the next fit of {models}, which has none yet",
+    "waits_many": "the combined map's full view waits for the next fit of {models}, which have none yet",
+    "and_last": " and "
+  }
+}

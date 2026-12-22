@@ -1270,7 +1270,7 @@
             "$ref": "#/components/responses/InvalidToken"
           },
           "404": {
-            "description": "No ensemble for this taxon, or no full view of it (view=full). The body is empty."
+            "description": "No ensemble for this taxon, or no full view of it (view=full). JSON with an error: for a combined map without a full view it says why, as the taxon page does: every model has its full view and the combined map's comes with the next rebuild of the maps, or which models' next fit it waits for."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

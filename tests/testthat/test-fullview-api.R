@@ -98,7 +98,39 @@ ensemble_full_fixture <- function() {
                      atlas_ensemble_path(taxon, "draft", ".json"))
   }
   writeLines("COMBINED-FULL-VIEW", atlas_ensemble_path("Combined one", "draft", ".full.png"))
+  # Two combined maps without a full view: one whose random forest has none
+  # (it waits for that model's next fit), one whose models all have theirs
+  # (it waits only for the next rebuild of the maps).
+  full_bounds <- list(bounds = list(south = 14, west = -170, north = 72, east = -52))
+  members <- list(old = c(maxnet = TRUE, rf = FALSE), ready = c(maxnet = TRUE, esm = TRUE))
+  for (taxon in c("Combined old", "Combined ready")) {
+    have <- members[[if (taxon == "Combined old") "old" else "ready"]]
+    for (algorithm in names(have)) {
+      path <- atlas_model_path(taxon, "draft", ".json", algorithm)
+      dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+      atlas_write_json(c(list(taxon = taxon, algorithm = algorithm), if (have[[algorithm]]) list(full_map = full_bounds)),
+                       path)
+    }
+    if (taxon == "Combined ready") {
+      for (ext in c(".png", ".disagreement.png")) writeLines("the combined", atlas_ensemble_path(taxon, "draft", ext))
+    }
+    atlas_write_json(list(taxon = taxon, members = lapply(names(have), function(a) list(algorithm = a)),
+                          bounds = list(south = 40, west = -90, north = 50, east = -80)),
+                     atlas_ensemble_path(taxon, "draft", ".json"))
+  }
 }
+
+# The same sentences as web/src/lib/mapView.test.ts: both come from
+# inst/api/full-view-notes.json, so the API and the taxon page cannot drift.
+test_that("a combined map's missing full view is explained as the taxon page explains it", {
+  expect_equal(atlas_combined_full_view_reason(character(0)),
+               "every model in it has its full view, and the combined map's comes with the next rebuild of the maps")
+  expect_equal(atlas_combined_full_view_reason("Random forest"),
+               "the combined map's full view waits for the next fit of Random forest, which has none yet")
+  expect_equal(atlas_combined_full_view_reason(c("Maxent", "Random forest", "Small-model ensemble")),
+               paste("the combined map's full view waits for the next fit of Maxent, Random forest and",
+                     "Small-model ensemble, which have none yet"))
+})
 
 test_that("with the full view on, a combined map names its full view and the ensemble image serves it", {
   with_data_dir({
@@ -120,10 +152,18 @@ test_that("with the full view on, a combined map names its full view and the ens
                    "the combined .png", fixed = TRUE)
       expect_match(call_api(api, "/api/taxa/Combined%20one/ensemble.png", query = "layer=disagreement")$body,
                    "the combined .disagreement.png", fixed = TRUE)
-      # Built before full views: none, and the page says so.
+      # A member without a full view: the 404 names it, as the taxon page does.
       old <- call_api(api, "/api/taxa/Combined%20old/ensemble.png", query = "view=full")
       expect_equal(old$status, 404L)
-      expect_match(old$body, "drawn only when every member has one", fixed = TRUE)
+      expect_equal(jsonlite::fromJSON(old$body)$error,
+                   paste("no full view for this combined map yet: the combined map's full view waits for the next",
+                         "fit of Random forest, which has none yet"))
+      # Every member has its full view: it waits only for the next rebuild.
+      ready <- call_api(api, "/api/taxa/Combined%20ready/ensemble.png", query = "view=full")
+      expect_equal(ready$status, 404L)
+      expect_equal(jsonlite::fromJSON(ready$body)$error,
+                   paste("no full view for this combined map yet: every model in it has its full view, and the",
+                         "combined map's comes with the next rebuild of the maps"))
       expect_null(jsonlite::fromJSON(call_api(api, "/api/taxa/Combined%20old/ensemble")$body)$full_map)
       # No combined map at all: told so, not that a combined map lacks a full view.
       nobody <- call_api(api, "/api/taxa/Nobody/ensemble.png", query = "view=full")

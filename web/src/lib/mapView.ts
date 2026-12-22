@@ -6,7 +6,10 @@
 // record, so the collections widened by that much hold everything a map
 // claims: that is where a map opens.
 //
-// No imports, so `node --test` can run its tests without a bundler.
+// Its one import is JSON, read with an import attribute, so `node --test` can
+// still run its tests without a bundler.
+
+import fullViewNotes from "../../../inst/api/full-view-notes.json" with { type: "json" };
 
 /** How far colour reaches from the nearest record, as the API draws it. */
 export const REACH_KM = 500;
@@ -117,16 +120,20 @@ export function showsGroundToggle(maps: readonly GroundMap[], published: boolean
  * models' next fit.
  */
 export function combinedFullViewNote(missing: readonly string[]): string {
-  if (missing.length === 0) {
-    return "Not drawn beyond 500 km yet: every model in it has its full view, and the combined map's comes with the next rebuild of the maps.";
-  }
-  const names =
-    missing.length === 1
-      ? missing[0]
-      : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
-  return `Not drawn beyond 500 km yet: the combined map's full view waits for the next fit of ${names}, which ${
-    missing.length === 1 ? "has" : "have"
-  } none yet.`;
+  return `Not drawn beyond 500 km yet: ${combinedFullViewReason(missing)}.`;
+}
+
+/**
+ * The reason in that note, read from inst/api/full-view-notes.json, which the
+ * API's ensemble.png?view=full also words its 404 from (R/ensemble.R
+ * atlas_combined_full_view_reason), so the page and the API say the same.
+ */
+export function combinedFullViewReason(missing: readonly string[]): string {
+  const notes = fullViewNotes.combined;
+  if (missing.length === 0) return notes.every_member;
+  const models =
+    missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")}${notes.and_last}${missing[missing.length - 1]}`;
+  return (missing.length === 1 ? notes.waits_one : notes.waits_many).replace("{models}", models);
 }
 
 /** The ground every full view on the page covers together, or null when none has one. */

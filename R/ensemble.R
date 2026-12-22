@@ -349,3 +349,39 @@ atlas_build_ensembles <- function(grid = "draft", force = FALSE, quiet = FALSE) 
   if (!isTRUE(quiet)) message(built, " ensembles on the ", grid, " grid")
   invisible(built)
 }
+
+#' Why a combined map has no full view yet, worded as the taxon page words it:
+#' both read inst/api/full-view-notes.json (web/src/lib/mapView.ts
+#' combinedFullViewNote). With every model's full view in place it waits only
+#' for the next rebuild of the maps (finishing a release, R/finish.R);
+#' otherwise for the next fit of the models named, by their labels.
+atlas_combined_full_view_reason <- function(missing = character(0)) {
+  notes <- jsonlite::fromJSON(system.file("api", "full-view-notes.json", package = "mycomapatlas"),
+                              simplifyVector = TRUE)$combined
+  if (!length(missing)) {
+    return(notes$every_member)
+  }
+  models <- if (length(missing) == 1L) {
+    missing
+  } else {
+    paste0(paste(utils::head(missing, -1L), collapse = ", "), notes$and_last, utils::tail(missing, 1L))
+  }
+  sub("{models}", models, if (length(missing) == 1L) notes$waits_one else notes$waits_many, fixed = TRUE)
+}
+
+#' The labels of a combined map's models that have no full view, in the
+#' order its JSON lists them: those whose stored metrics name no full_map
+#' bounds, as the taxon page judges them (mapView.ts hasFullView).
+atlas_ensemble_members_without_full_view <- function(name, grid = "draft") {
+  path <- atlas_ensemble_path(name, grid, ".json")
+  metrics <- if (file.exists(path)) {
+    tryCatch(jsonlite::fromJSON(path, simplifyVector = FALSE), error = function(e) NULL)
+  }
+  algorithms <- vapply(metrics$members %||% list(), function(m) as.character(m$algorithm %||% NA_character_),
+                       character(1))
+  algorithms <- algorithms[!is.na(algorithms)]
+  missing <- algorithms[vapply(algorithms, function(a) {
+    is.null(atlas_read_metrics(name, grid, a)$full_map$bounds)
+  }, logical(1))]
+  vapply(missing, function(a) ATLAS_ALGORITHMS[[a]]$label %||% a, character(1), USE.NAMES = FALSE)
+}
