@@ -252,6 +252,54 @@ read by any of these jobs.
   have a kernel: 5,679 from the main job, 681 from patch 1's rerun, 9 from
   patch 2. None is left without one. study-score reads
   `--kernels-from=20261021T052559Z-eff180db,20261021T185333Z-a972d74e,20261025T145556Z-26f877fe`.
+- **Read-out, first attempt (launched 2026-12-22 06:22:08 UTC): no
+  result.** Unlike the jobs above, this one reads the test finds.
+  study-20261222T062151Z-90b1825a, image
+  ghcr.io/biodiverselabs/mycomap-atlas:8a1e12766555da207dc463c21b15ffc6f6ad686a
+  (Atlas main 8a1e127), digest
+  sha256:e0f046b5f3db60b7b1dc01ae96d4563d314d4282757127d215633653b310eeb7
+  (the operations box's copy; the worker pulled the same tag, and its digest
+  was not recorded separately), `plan-study --command=study-score --shards=1
+  --args="--release=20261013T191324Z-fa1b4198
+  --finds-pull=private/study/e3-pull-20261222/ --from=2026-10-14
+  --until=2026-12-15
+  --kernels-from=study-20261021T052559Z-eff180db,study-20261021T185333Z-a972d74e,study-20261025T145556Z-26f877fe"`,
+  then `run-job-ec2 --job=study-20261222T062151Z-90b1825a`, on the read-out
+  pull 20261222T061422Z (157,427 records, made under
+  --rules=e3-registered), one r7i.2xlarge on demand. The orchestrator
+  reported the 2-hour deadline passed at 08:22:55 UTC with the one shard
+  unreported. The worker's last monitoring data is from 08:23 UTC, and no
+  call to terminate it is recorded. The worker's CPU and network record
+  shows it downloading for about 70 minutes and then computing on one core
+  for its last 35 minutes of readings, to 08:20 UTC. It wrote no results;
+  its job record and a worker log (23 stored versions, one per 5-minute
+  upload, the last at 08:18:46 UTC) are all that exist. As of 18:07 UTC on
+  2026-12-23 no one has read any version of the log. Programs run that day
+  on the last version only returned its sha256
+  (f7246aa2f75f77773314ab9e9bf03d03d5d9121c26e494e476cdc4bf36b0dc18), its
+  byte count (15,367), that its MD5 equals the ETag the store holds, and
+  three line counts: lines beginning "+ docker run", 1; lines after that not
+  beginning "+", 0; lines beginning "+ STATUS=", which the worker writes
+  when the scoring command ends, 0. No line, word or number written in the
+  log was printed, and the programs kept no copy of it. As of 18:07 UTC on
+  2026-12-23 no count, rank, share or score has been seen by any lane.
+  Nothing from this attempt is used.
+  - **The staged pull.** Three files under
+    private/study/e3-pull-20261222/, staged 2026-12-22 06:21:39 UTC, before
+    the job was planned. Their sha256, taken on 2026-12-23 from the
+    operations box's copies:
+    occurrences-20261222T061422Z.tsv.gz
+    1f851888f477210e72208db9e2414d3863b7cf66fc2ef96dfb293c851f893b56,
+    latest.json
+    333f6ca1897c8acc7e54a84bb3d137babef0e539f97dec654981d3030e381373,
+    name-changes.json
+    673133d1cdbaa6c17473d88cb719776e78399bcb7e314040b1ab807ed90077b0. Each
+    stored object matches its box copy by MD5 and size, and has one version,
+    dated at staging.
+  - **Second attempt.** The same staged pull, image and arguments, as a new
+    job on one r7i.2xlarge on demand, with a deadline of 12 hours and no
+    automatic replacement of a lost worker. The first run that writes
+    results is the read-out.
 
 ## Deviations
 
