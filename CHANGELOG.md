@@ -183,6 +183,18 @@ changed and what it means for you.
 
 ### Maps
 
+- **A name the kingdom lookup places outside fungi, less surely than an exact
+  match, no longer holds back every map.** Its records are set aside for that
+  night: the name gets no map and no count, and the other names update. Before,
+  one such name (a code answered by a plant genus, or a species GBIF knows only
+  by its genus) stopped the nightly until a person edited a list. A name set
+  aside after it had a map loses that map the same night. If it is a fungus,
+  adding it to the allow list brings it back with the next nightly, refitted.
+  The night still stops when more than 25 names, more than 100 records, or more
+  than 10 records of one name are set aside, as a broken lookup would look. The
+  records waterfall's last step now shows both parts: named as a species of
+  another kingdom, and set aside until a person checks the name.
+
 - **Combined maps get a full view** (Steve, 2026-12-10), built when a
   release is finished, from its strong models' full views; a combined map
   whose models do not all have one yet gets none. The current release is

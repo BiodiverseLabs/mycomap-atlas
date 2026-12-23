@@ -99,6 +99,10 @@ export const STEP_TEXT: Record<string, StepText> = {
   other_kingdom: {
     label: "A fungus, by its name",
     why: () => "Named by its sequence as a plant, animal or other organism that is not a fungus.",
+    parts: {
+      left_out: "named as a species of another kingdom",
+      set_aside: "set aside until a person checks the name",
+    },
   },
 };
 

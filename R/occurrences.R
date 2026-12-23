@@ -443,8 +443,9 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
   excluded <- atlas_apply_exclusions(occurrences)
   occurrences <- excluded$kept
   # Then names GBIF matches exactly in another kingdom (R/qa.R), at the same
-  # point. A failed lookup leaves nothing out and fails the QA report below,
-  # never the pull.
+  # point, and names it places in another kingdom less surely, set aside. A
+  # failed lookup leaves nothing out and fails the QA report below, never the
+  # pull.
   # The rules of E3's entry leave no name out by kingdom, and look none up.
   kingdoms <- if (is.null(registered)) {
     tryCatch(atlas_pull_kingdoms(occurrences$scientific_name), error = function(e) e)
@@ -459,7 +460,8 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     tryCatch(
       atlas_waterfall(atlas_waterfall_counts(atlas_pull_windows(bounds, complete), host = host),
                       labelled, mo_left_out, excluded = excluded$info$removed %||% 0L,
-                      kingdom = left_out$info$records %||% 0L, used = nrow(occurrences)),
+                      kingdom = c(left_out = left_out$info$records %||% 0L, set_aside = left_out$set_aside$records %||% 0L),
+                      used = nrow(occurrences)),
       error = function(e) {
         warning("the records waterfall was not counted: ", conditionMessage(e), call. = FALSE)
         list(error = conditionMessage(e))
@@ -496,6 +498,8 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
     exclusions = excluded$info,
     # Names left out as exactly another kingdom, and their counts.
     kingdom_left_out = left_out$info,
+    # Names set aside as maybe another kingdom, and their counts.
+    kingdom_set_aside = left_out$set_aside,
     # MO records left out by place, and why (atlas_mo_left_out).
     mo_left_out = mo_left_out,
     # The MycoMap synonymy list this pull folded by (its sha256), and what it
@@ -566,7 +570,7 @@ atlas_pull_occurrences <- function(since = NULL, chunk_size = 10000,
   tryCatch({
     if (inherits(kingdoms, "error")) stop("the kingdom lookup failed: ", conditionMessage(kingdoms), call. = FALSE)
     atlas_pull_qa(occurrences, manifest, audit, kingdoms = kingdoms, left_out = left_out$info, quiet = quiet,
-                  privacy_refreshed = privacy_refreshed)
+                  privacy_refreshed = privacy_refreshed, set_aside = left_out$set_aside)
   }, error = function(e) {
     atlas_write_json(list(pull = manifest$stamp, stops = list("qa_failed"),
                           checks = list(qa_failed = list(stop = TRUE, why = paste("the QA report could not be made:",

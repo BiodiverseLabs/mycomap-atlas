@@ -559,7 +559,7 @@ test_that("a name's mark to leave is kept in the cache, and an older answer neve
   })
 })
 
-test_that("an exact plant leaves the pull; the allow list, slime moulds, unknowns and fungi stay", {
+test_that("an exact plant leaves the pull and a less sure one is set aside; the allow list, slime moulds, unknowns and fungi stay", {
   names <- c("Juglans nigra", "Prunus persica", "Melanocarpum nomen", "Fuligo septica", "Amanita muscaria", "Unknown name", "Allowed plant")
   kingdoms <- left_out_kingdoms(
     stats::setNames(c("Plantae", "Plantae", "Plantae", "Mycetozoa", "Fungi", NA, "Plantae"), names),
@@ -567,7 +567,12 @@ test_that("an exact plant leaves the pull; the allow list, slime moulds, unknown
     exact = setdiff(names, "Melanocarpum nomen")
   )
   got <- atlas_kingdom_left_out(left_out_pull(names, c(2L, 1L, 1L, 1L, 1L, 1L, 1L)), kingdoms, allow = "Allowed plant")
-  expect_setequal(got$kept$scientific_name, setdiff(names, c("Juglans nigra", "Prunus persica")))
+  expect_setequal(got$kept$scientific_name, setdiff(names, c("Juglans nigra", "Prunus persica", "Melanocarpum nomen")))
+  # Placed among plants, but not as this very species: set aside, apart from those that left.
+  expect_equal(got$set_aside$records, 1L)
+  expect_equal(got$set_aside$names$name, "Melanocarpum nomen")
+  expect_equal(got$set_aside$names$kingdom, "Plantae")
+  expect_equal(got$set_aside$rule, ATLAS_QA_SET_ASIDE_RULE)
   expect_equal(got$info$records, 3L)
   expect_equal(got$info$names$name, c("Juglans nigra", "Prunus persica"))
   expect_equal(got$info$names$kingdom, c("Plantae", "Plantae"))
@@ -577,6 +582,65 @@ test_that("an exact plant leaves the pull; the allow list, slime moulds, unknown
   expect_equal(nrow(whole$kept), length(names))
   expect_equal(whole$info$records, 0L)
   expect_equal(nrow(whole$info$names), 0L)
+  expect_equal(whole$set_aside$records, 0L)
+  expect_equal(nrow(whole$set_aside$names), 0L)
+  # The allow list keeps a name that would be set aside, as it keeps one that would leave.
+  allowed <- atlas_kingdom_left_out(left_out_pull(names), kingdoms, allow = c("Allowed plant", "Melanocarpum nomen"))
+  expect_true("Melanocarpum nomen" %in% allowed$kept$scientific_name)
+  expect_equal(allowed$set_aside$records, 0L)
+})
+
+set_aside_of <- function(names, records = rep(1L, length(names)), kingdom = "Plantae") {
+  list(rule = ATLAS_QA_SET_ASIDE_RULE, records = sum(records),
+       names = data.frame(name = names, kingdom = rep(kingdom, length(names)), records = as.integer(records),
+                          stringsAsFactors = FALSE))
+}
+
+test_that("names set aside are named apart from those that left, each new one marked, and a few do not stop the night", {
+  pull <- qa_pull()
+  kingdoms <- c("Amanita muscaria" = "Fungi", "Russula emetica" = "Fungi")
+  aside <- set_aside_of(c("Plantgenus fungicola", "Mossgenus sp. 'IN01'", "Treegenus sp. 'IN01'"), c(2L, 1L, 1L))
+  report <- report_of(pull, kingdoms = kingdoms, set_aside = aside)
+  expect_length(report$stops, 0L)
+  check <- report$checks$kingdom_set_aside
+  expect_equal(check$value, 4L)
+  expect_equal(check$detail$names, 3L)
+  expect_equal(check$detail$rule, ATLAS_QA_SET_ASIDE_RULE)
+  expect_equal(check$detail$set_aside$name, aside$names$name)
+  expect_setequal(unlist(check$detail$new), aside$names$name)
+  # The kingdom check reads the pull as kept, so it stays at 0 and stops nothing.
+  expect_equal(report$checks$kingdom$value, 0L)
+  expect_null(report$checks$kingdom_left_out)
+  # The next night: only a name not set aside before is new.
+  written <- tempfile(fileext = ".json")
+  atlas_write_json(report_of(pull, set_aside = set_aside_of(c("Plantgenus fungicola", "Treegenus sp. 'IN01'"))), written)
+  previous <- jsonlite::fromJSON(written, simplifyVector = TRUE)
+  expect_equal(unlist(report_of(pull, set_aside = aside, previous = previous)$checks$kingdom_set_aside$detail$new),
+               "Mossgenus sp. 'IN01'")
+  # Nothing set aside: the check reads 0, and a non-fungus still in the pull still stops it.
+  none <- report_of(pull, set_aside = set_aside_of(character()), previous = previous)
+  expect_equal(none$checks$kingdom_set_aside$value, 0L)
+  expect_length(none$stops, 0L)
+  expect_equal(unlist(report_of(pull, kingdoms = c("Amanita muscaria" = "Plantae"), set_aside = aside)$stops), "kingdom")
+})
+
+test_that("more names or records set aside than a few odd names, or too many of one name, stop the night", {
+  pull <- qa_pull()
+  t <- ATLAS_QA_THRESHOLDS
+  expect_equal(c(t$set_aside_names, t$set_aside_records, t$set_aside_name_records), c(25, 100, 10))
+  names_of <- function(n) paste("Plantgenus sp.", sprintf("'IN%02d'", seq_len(n)))
+  stops <- function(aside) unlist(report_of(pull, set_aside = aside)$stops)
+  expect_null(stops(set_aside_of(names_of(t$set_aside_names))))
+  expect_equal(stops(set_aside_of(names_of(t$set_aside_names + 1))), "kingdom_set_aside")
+  # Records: 10 names of 10 each is at the limit; one more name of 1 record is over it.
+  expect_null(stops(set_aside_of(names_of(10), rep(10L, 10))))
+  over <- report_of(pull, set_aside = set_aside_of(c(names_of(10), "Plantgenus sp. 'IN99'"), c(rep(10L, 10), 1L)))
+  expect_equal(unlist(over$stops), "kingdom_set_aside")
+  expect_match(over$checks$kingdom_set_aside$why, "101 records of 11 names were set aside", fixed = TRUE)
+  # One well-recorded name set aside stops it by itself, and is named.
+  one <- report_of(pull, set_aside = set_aside_of("Russula emetica", t$set_aside_name_records + 1L))
+  expect_equal(unlist(one$stops), "kingdom_set_aside")
+  expect_match(one$checks$kingdom_set_aside$why, "each with over 10 records: Russula emetica", fixed = TRUE)
 })
 
 test_that("the report names what left and what is new, and a plant that left does not stop the night", {
@@ -684,6 +748,63 @@ test_that("a pull leaves the exact names out before it is written, and says so p
   })
 })
 
+test_that("a pull sets aside a name GBIF places among plants less surely, runs on, and says so in the manifest, report, journal and banner", {
+  records <- transform(rbind(fake_occurrences(), fake_occurrences())[1:4, ], id = as.character(1:4),
+                       observation_id = c("a", "b", "c", "d"),
+                       scientific_name = c("Amanita muscaria", "Amanita muscaria", "Treegenus sp. 'IN01'", "Juglans nigra"))
+  text <- function(df) paste(c(paste(names(df), collapse = "\t"), do.call(paste, c(df, sep = "\t"))), collapse = "\n")
+  pull <- function() {
+    testthat::local_mocked_bindings(atlas_run_sql = function(sql, host) {
+      if (startsWith(sql, "SELECT g.observation_id")) return(first_green_none)
+      if (startsWith(sql, "SELECT o.id, s.species_name")) {
+        return(text(data.frame(id = records$id, species_name = records$scientific_name)))
+      }
+      if (grepl("not_yet_validated", sql, fixed = TRUE)) return("name\tnot_yet_validated\n")
+      if (grepl("max(id)", sql, fixed = TRUE)) return("top\n1\n")
+      if (grepl("AS privacy", sql, fixed = TRUE)) return("source\tobservation_id\tprivacy\n")
+      text(records)
+    })
+    atlas_pull_occurrences(host = "test", quiet = TRUE)
+  }
+  with_data_dir({
+    # A code answered by a plant genus (not exact), and a plant matched exactly.
+    atlas_name_kingdoms(c("Amanita muscaria", "Treegenus sp. 'IN01'", "Juglans nigra"), lookup = function(name) {
+      switch(name, "Juglans nigra" = structure("Plantae", match = ATLAS_QA_MATCH_EXACT), "Treegenus sp. 'IN01'" = "Plantae",
+             "Fungi")
+    })
+    manifest <- pull()
+    kept <- atlas_read_occurrences()
+    expect_setequal(kept$scientific_name, "Amanita muscaria")
+    expect_equal(manifest$records, 2L)
+    expect_equal(manifest$fingerprint, atlas_fingerprint(kept))
+    expect_false("Treegenus sp. 'IN01'" %in% jsonlite::fromJSON(atlas_path("occurrences", "taxa-latest.json"))$scientific_name)
+    expect_equal(manifest$kingdom_set_aside$records, 1L)
+    expect_equal(manifest$kingdom_set_aside$names$name, "Treegenus sp. 'IN01'")
+    expect_equal(manifest$kingdom_left_out$names$name, "Juglans nigra")
+    expect_false("kingdom_set_aside" %in% names(atlas_release_pull_summary(manifest)))
+    # The night goes on: no stop, and the kingdom check, read on the pull as kept, is 0.
+    report <- jsonlite::fromJSON(atlas_qa_path())
+    expect_length(report$stops, 0L)
+    expect_equal(report$checks$kingdom$value, 0L)
+    expect_equal(report$checks$kingdom_set_aside$detail$set_aside$name, "Treegenus sp. 'IN01'")
+    expect_equal(unlist(report$checks$kingdom_set_aside$detail$new), "Treegenus sp. 'IN01'")
+    # The banner note is written with the pull, before any gate, naming both kinds.
+    note <- jsonlite::fromJSON(atlas_left_out_notice_path())$message
+    expect_match(note, "Treegenus sp. 'IN01' (Plantae, 1, set aside)", fixed = TRUE)
+    expect_match(note, "Juglans nigra (Plantae, 1)", fixed = TRUE)
+    # The journal line, from the same report.
+    expect_message(atlas_pull_qa(kept, manifest, kingdoms = atlas_pull_kingdoms(kept$scientific_name),
+                                 left_out = manifest$kingdom_left_out, set_aside = manifest$kingdom_set_aside),
+                   "set aside as maybe not fungi (allow list to keep): 1 records of 1 names", fixed = TRUE)
+    # On the allow list it comes back with the next pull.
+    writeLines("Treegenus sp. 'IN01'", atlas_kingdom_allow_path())
+    back <- pull()
+    expect_true("Treegenus sp. 'IN01'" %in% atlas_read_occurrences()$scientific_name)
+    expect_equal(back$kingdom_set_aside$records, 0L)
+    expect_length(jsonlite::fromJSON(atlas_qa_path())$stops, 0L)
+  })
+})
+
 test_that("the note for the login banner gathers new names until someone clears it", {
   rows <- data.frame(name = c("Juglans nigra", "Prunus persica"), kingdom = "Plantae", records = c(2L, 1L))
   read <- function() jsonlite::fromJSON(atlas_left_out_notice_path())
@@ -710,6 +831,12 @@ test_that("the note for the login banner gathers new names until someone clears 
     atlas_note_left_out(rows, "Prunus persica", now = as.POSIXct("2026-11-07 07:00:00", tz = "UTC"))
     expect_equal(read()$since, "2026-11-07T07:00:00Z")
     expect_match(read()$message, "^1 names left")
+    # A name set aside joins the note, marked so; set aside alone raises it too.
+    aside <- data.frame(name = "Treegenus sp. 'IN01'", kingdom = "Plantae", records = 1L)
+    atlas_note_left_out(rows, character(), set_aside = aside, new_set_aside = "Treegenus sp. 'IN01'")
+    expect_match(read()$message, "^2 names left the pull as not fungi or were set aside as maybe not fungi")
+    expect_match(read()$message, "Treegenus sp. 'IN01' (Plantae, 1, set aside)", fixed = TRUE)
+    expect_match(read()$message, "a name set aside stays out until then", fixed = TRUE)
     # A note that cannot be written warns; the report still stands.
     local_mocked_bindings(atlas_note_left_out = function(...) stop("disk full"))
     pull <- qa_pull()

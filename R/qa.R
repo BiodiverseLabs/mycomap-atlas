@@ -28,9 +28,22 @@
 # 2026-11-05): a name GBIF matches exactly, at species rank, in another kingdom
 # is left out before the pull is fingerprinted or written, and named in its
 # report, its manifest and the box's login banner, so a new one does not stop
-# the night. The allow list wins over it. Anything less sure still stops the
-# night under the kingdom check: Melanocarpum sp. 'PR01', a fungus GBIF answers
-# only by a plant genus, is why a code never leaves this way.
+# the night. The allow list wins over it. Anything less sure never leaves this
+# way: Melanocarpum sp. 'PR01', a fungus GBIF answers only by a plant genus, is
+# why a code never does.
+#
+# A name GBIF places outside fungi and slime moulds less surely than that (a code
+# answered by a plant genus, a species GBIF knows only by its genus) is set aside
+# (2026-12-22): its records are left out of that pull at the same point, named
+# apart from the names that left, and the night goes on. Before, one such name
+# stopped every night until a person edited a list (on 2026-12-22, 4 records of
+# 3 names held back a pull of 162,407 records). A person adds it to the allow
+# list if it is a fungus; otherwise it stays set aside, night after night, named
+# in each QA report and in the banner when first set aside. Set aside is not
+# left out: the answer is less sure, so the limits that stop the night are
+# tighter. A name that had a map loses it that night, as any name gone from the
+# pull does (R/jobs.R retires it), which is what the limit on one name's
+# records is for. Unknown names stay.
 
 ATLAS_QA_THRESHOLDS <- list(
   # Any modelled name whose kingdom is known and is not Fungi, unless allowed.
@@ -43,6 +56,17 @@ ATLAS_QA_THRESHOLDS <- list(
   # 2026-11-05, validated or not. In the frozen pull, 2,880 names (74% of records)
   # hold over 10 records, so one of those misread stops the night by itself.
   left_out_records = 300, left_out_name_records = 10,
+  # Names set aside as maybe not fungi (a less sure answer than the above), their
+  # records, and any one name's: past one of these the night stops, as a broken
+  # lookup would look; the rows are set aside either way. On 2026-12-22 the first
+  # nightly in four weeks held 3 such names with 4 records, among 16,758 names.
+  # The one lookup fault on record (2026-11-04, before the lookup read GBIF's match
+  # type) read 49 names as not fungi, 8 of them real fungi: 25 names is half that.
+  # 10 a name is the figure for names that leave (above): a name with more
+  # records than that is too well recorded to lose its map unseen. 100 records
+  # is a third of the 300 for names that leave, as the answer is less sure.
+  # Proposed by the method lane; the three numbers are Steve's to set.
+  set_aside_names = 25, set_aside_records = 100, set_aside_name_records = 10,
   # Records sharing one source:number key (the key rule, R/keys.R).
   duplicate_keys = 0,
   # MO records placed at a named place's centre: share of MO, and its rise.
@@ -93,6 +117,10 @@ ATLAS_QA_KINGDOM_LOOKUP_VERSION <- "3"
 # the cache's match column.
 ATLAS_QA_MATCH_EXACT <- "exact"
 ATLAS_QA_LEFT_OUT_RULE <- "GBIF matches the name exactly, at species rank, in another kingdom, and no fungus has that name"
+ATLAS_QA_SET_ASIDE_RULE <- paste(
+  "GBIF places the name outside fungi and slime moulds, less surely than an exact match at species rank;",
+  "set aside until the name is on the allow list"
+)
 
 atlas_qa_path <- function(stamp = NULL) {
   atlas_path("occurrences", if (is.null(stamp)) "qa-latest.json" else paste0("qa-", stamp, ".json"))
@@ -320,38 +348,55 @@ atlas_pull_kingdoms <- function(names) {
 }
 
 #' Leave out the records of names GBIF matches exactly in another kingdom
-#' (atlas_name_kingdoms' "exact"), unless allowed: the rows kept, and what the
-#' pull's manifest and report say about it. Slime moulds, unknown names, and an
-#' answer less sure than that all stay. Pure.
+#' (atlas_name_kingdoms' "exact"), and set aside those of names it places in
+#' another kingdom less surely, unless allowed: the rows kept, and what the
+#' pull's manifest and report say about each. Slime moulds, fungi and unknown
+#' names stay. Pure.
 atlas_kingdom_left_out <- function(occurrences, kingdoms = NULL, allow = character()) {
   name <- as.character(occurrences$scientific_name)
   covered <- c(ATLAS_QA_FUNGI, ATLAS_QA_SLIME_MOULDS)
   found <- if (is.null(kingdoms)) rep(NA_character_, length(name)) else as.character(kingdoms[name])
-  drop <- name %in% attr(kingdoms, "exact") & !is.na(found) & !found %in% covered & !name %in% allow
-  left <- sort(unique(name[drop]))
-  rows <- data.frame(name = left, kingdom = found[match(left, name)],
-                     records = as.integer(table(factor(name[drop], levels = left))), stringsAsFactors = FALSE)
-  kept <- occurrences[!drop, , drop = FALSE]
+  other <- !is.na(found) & !found %in% covered & !name %in% allow
+  drop <- other & name %in% attr(kingdoms, "exact")
+  aside <- other & !drop
+  by_name <- function(which) {
+    named <- sort(unique(name[which]))
+    data.frame(name = named, kingdom = found[match(named, name)],
+               records = as.integer(table(factor(name[which], levels = named))), stringsAsFactors = FALSE)
+  }
+  kept <- occurrences[!(drop | aside), , drop = FALSE]
   rownames(kept) <- NULL
-  list(kept = kept, info = list(rule = ATLAS_QA_LEFT_OUT_RULE, records = sum(drop), names = rows))
+  list(kept = kept,
+       info = list(rule = ATLAS_QA_LEFT_OUT_RULE, records = sum(drop), names = by_name(drop)),
+       set_aside = list(rule = ATLAS_QA_SET_ASIDE_RULE, records = sum(aside), names = by_name(aside)))
 }
 
-#' Say which names newly left the pull, in the box's health directory, where the
-#' login banner reads it (deploy/lightsail/alert.sh): the box has no mailer. The
-#' note gathers names until someone reads it and clears it with
-#' alert.sh --ok pull-left-out. Pulls that leave out no new name do not touch it.
-atlas_note_left_out <- function(rows, new, now = Sys.time(), shown = 20L) {
-  if (!length(new)) return(invisible(NULL))
+#' Say which names newly left the pull, or were newly set aside, in the box's
+#' health directory, where the login banner reads it (deploy/lightsail/alert.sh):
+#' the box has no mailer. It is written when the pull is made, before any gate,
+#' so a night that runs to the end raises it too. The note gathers names until
+#' someone reads it and clears it with alert.sh --ok pull-left-out. Pulls with no
+#' new name do not touch it.
+atlas_note_left_out <- function(rows, new, now = Sys.time(), shown = 20L, set_aside = NULL, new_set_aside = character()) {
+  if (!length(new) && !length(new_set_aside)) return(invisible(NULL))
   path <- atlas_left_out_notice_path()
   stamp <- format(now, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   old <- if (file.exists(path)) tryCatch(jsonlite::fromJSON(path), error = function(e) NULL)
   noted <- identical(old$state, "notice")
-  fresh <- rows[rows$name %in% new, , drop = FALSE]
-  held <- unique(c(if (noted) as.character(old$names), sprintf("%s (%s, %d)", fresh$name, fresh$kingdom, fresh$records)))
+  entries <- function(rows, which, label) {
+    if (is.null(rows) || !nrow(rows)) return(character())
+    fresh <- rows[rows$name %in% which, , drop = FALSE]
+    sprintf("%s (%s, %d%s)", fresh$name, fresh$kingdom, fresh$records, label)
+  }
+  held <- unique(c(if (noted) as.character(old$names), entries(rows, new, ""),
+                   entries(set_aside, new_set_aside, ", set aside")))
   more <- length(held) - shown
+  aside <- any(grepl(", set aside)$", held))
   text <- sprintf(
-    "%d names left the pull as not fungi: %s%s. If one is a fungus, add it to occurrences/kingdom-allow.txt. Clear: alert.sh --ok pull-left-out",
-    length(held), paste(utils::head(held, shown), collapse = ", "), if (more > 0L) sprintf(", and %d more (qa-latest.json)", more) else ""
+    "%d names left the pull as not fungi%s: %s%s. If one is a fungus, add it to occurrences/kingdom-allow.txt%s. Clear: alert.sh --ok pull-left-out",
+    length(held), if (aside) " or were set aside as maybe not fungi" else "",
+    paste(utils::head(held, shown), collapse = ", "), if (more > 0L) sprintf(", and %d more (qa-latest.json)", more) else "",
+    if (aside) "; a name set aside stays out until then" else ""
   )
   # One line, message last: alert.sh reads the file with sed.
   note <- jsonlite::toJSON(list(check = "pull-left-out", state = "notice", since = if (noted) old$since else stamp,
@@ -393,11 +438,11 @@ atlas_qa_check <- function(value, previous = NULL, stop = FALSE, why = NULL, det
 #' latest.json; audit its labels audit (R/labels.R); privacy its privacy list
 #' (source, observation_id, privacy); previous the last pull's report or NULL;
 #' kingdoms the kingdom of each modelled name (atlas_name_kingdoms); allow
-#' the names allowed another kingdom; left_out what atlas_kingdom_left_out took
-#' from this pull. Pure.
+#' the names allowed another kingdom; left_out and set_aside what
+#' atlas_kingdom_left_out took from this pull. Pure.
 atlas_qa_report <- function(occurrences, manifest, audit = NULL, privacy = NULL, previous = NULL,
                             kingdoms = NULL, allow = character(), exclusions = NULL, left_out = NULL,
-                            thresholds = ATLAS_QA_THRESHOLDS, privacy_refreshed = NA) {
+                            thresholds = ATLAS_QA_THRESHOLDS, privacy_refreshed = NA, set_aside = NULL) {
   t <- thresholds
   last <- function(name) previous$checks[[name]]$value
   share <- function(k, n) if (n) k / n else 0
@@ -441,6 +486,23 @@ atlas_qa_report <- function(occurrences, manifest, audit = NULL, privacy = NULL,
                    if (length(large)) paste0("; each with over ", t$left_out_name_records, " records: ", paste(utils::head(large, 10), collapse = ", ")),
                    "; is the kingdom lookup at fault?"),
       detail = list(rule = left_out$rule, names = nrow(rows), new = as.list(setdiff(rows$name, before)), left_out = rows)
+    )
+  }
+
+  # What was set aside as maybe another kingdom: by name, each one new since the
+  # last pull marked (a name with a map loses it tonight), and a stop if the count
+  # looks like a broken lookup rather than a few odd names.
+  if (!is.null(set_aside)) {
+    rows <- set_aside$names
+    before <- as.character(previous$checks$kingdom_set_aside$detail$set_aside$name)
+    large <- rows$name[rows$records > t$set_aside_name_records]
+    too_many <- nrow(rows) > t$set_aside_names || set_aside$records > t$set_aside_records
+    checks$kingdom_set_aside <- atlas_qa_check(
+      set_aside$records, last("kingdom_set_aside"), stop = too_many || length(large) > 0L,
+      why = paste0(set_aside$records, " records of ", nrow(rows), " names were set aside as maybe not fungi",
+                   if (length(large)) paste0("; each with over ", t$set_aside_name_records, " records: ", paste(utils::head(large, 10), collapse = ", ")),
+                   "; is the kingdom lookup at fault?"),
+      detail = list(rule = set_aside$rule, names = nrow(rows), new = as.list(setdiff(rows$name, before)), set_aside = rows)
     )
   }
 
@@ -580,7 +642,7 @@ atlas_qa_report <- function(occurrences, manifest, audit = NULL, privacy = NULL,
 #' qa-latest.json, compared with the baseline (atlas_qa_previous), and saying
 #' which pull that was.
 atlas_pull_qa <- function(occurrences, manifest, audit = NULL, kingdoms = NULL, left_out = NULL, quiet = FALSE,
-                          privacy_refreshed = NA) {
+                          privacy_refreshed = NA, set_aside = NULL) {
   previous <- atlas_qa_previous()
   privacy <- if (file.exists(atlas_privacy_path())) {
     utils::read.delim(gzfile(atlas_privacy_path(), encoding = "UTF-8"), sep = "	", quote = "", comment.char = "",
@@ -589,21 +651,25 @@ atlas_pull_qa <- function(occurrences, manifest, audit = NULL, kingdoms = NULL, 
   exclusions <- tryCatch(atlas_exclusion_keys(), error = function(e) NULL)
   report <- atlas_qa_report(occurrences, manifest, audit, privacy, previous, kingdoms = kingdoms,
                             allow = atlas_kingdom_allow(), exclusions = exclusions, left_out = left_out,
-                            privacy_refreshed = privacy_refreshed)
+                            privacy_refreshed = privacy_refreshed, set_aside = set_aside)
   report$compared_with <- if (!is.null(previous)) {
     list(pull = as.character(previous$pull %||% NA_character_), file = attr(previous, "file"))
   }
   atlas_write_json(report, atlas_qa_path(manifest$stamp))
   atlas_write_json(report, atlas_qa_path())
-  if (!is.null(left_out)) {
+  if (!is.null(left_out) || !is.null(set_aside)) {
     new <- unlist(report$checks$kingdom_left_out$detail$new)
+    new_aside <- unlist(report$checks$kingdom_set_aside$detail$new)
     # A note that cannot be written must not lose the report it repeats.
-    tryCatch(atlas_note_left_out(left_out$names, new), error = function(e) {
-      warning("left-out note not written: ", conditionMessage(e), call. = FALSE)
-    })
-    if (!isTRUE(quiet) && left_out$records > 0L) {
+    tryCatch(atlas_note_left_out(left_out$names, new, set_aside = set_aside$names, new_set_aside = new_aside),
+             error = function(e) warning("left-out note not written: ", conditionMessage(e), call. = FALSE))
+    if (!isTRUE(quiet) && isTRUE(left_out$records > 0L)) {
       message(sprintf("left out as not fungi: %d records of %d names; new: %s", left_out$records, nrow(left_out$names),
                       if (length(new)) paste(new, collapse = ", ") else "none"))
+    }
+    if (!isTRUE(quiet) && isTRUE(set_aside$records > 0L)) {
+      message(sprintf("set aside as maybe not fungi (allow list to keep): %d records of %d names; new: %s",
+                      set_aside$records, nrow(set_aside$names), if (length(new_aside)) paste(new_aside, collapse = ", ") else "none"))
     }
   }
   if (!isTRUE(quiet)) {

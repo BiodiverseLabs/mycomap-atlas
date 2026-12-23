@@ -74,6 +74,21 @@ test_that("the counts are summed over the windows, source by source", {
   expect_error(atlas_waterfall_counts(list(c(0, NA)), host = "test"), "missing columns")
 })
 
+test_that("the kingdom step shows the names that left and those set aside as its parts, and still adds up", {
+  mo <- list(unknown = "keep", deleted_at_source_uncached = 1L, uncached = 0L, uncached_kept = 3L,
+             too_coarse = 5L, complete = TRUE)
+  w <- atlas_waterfall(waterfall_counts(), waterfall_labelled(), mo, excluded = 2L,
+                       kingdom = c(left_out = 1L, set_aside = 2L), used = 114L, max_m = 2000)
+  expect_true(w$adds_up)
+  step <- step_of(w, "other_kingdom")
+  expect_equal(step$removed, 3L)
+  expect_equal(vapply(step$parts, function(p) p$id, ""), c("left_out", "set_aside"))
+  expect_equal(vapply(step$parts, function(p) p$count, 0L), c(1L, 2L))
+  # Counted as a single number it has no parts, as before.
+  expect_null(step_of(atlas_waterfall(waterfall_counts(), waterfall_labelled(), mo, excluded = 2L, kingdom = 3L,
+                                      used = 114L, max_m = 2000), "other_kingdom")$parts)
+})
+
 test_that("total less every step's removals is used, and each step's parts are what it removed", {
   mo <- list(unknown = "keep", deleted_at_source_uncached = 1L, uncached = 0L, uncached_kept = 3L,
              too_coarse = 5L, complete = TRUE)
