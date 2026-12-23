@@ -1371,6 +1371,9 @@ atlas_fit_taxon <- function(name, grid = "draft", n_background = 10000,
     dissimilarity = if (is.null(dissimilarity_path)) NULL else basename(dissimilarity_path),
     raster = if (is.null(raster_path)) NULL else basename(raster_path),
     md5 = if (is.null(raster_path)) NULL else unname(tools::md5sum(raster_path)),
+    # The map is drawn in whole blocks of this size: finishing leaves it as it
+    # is (R/blocks.R, atlas_block_pending).
+    blocks_km = if (is.null(raster_path)) NULL else ATLAS_BLOCK_KM,
     map = if (is.null(drawn)) NULL else basename(drawn$path),
     bounds = if (is.null(drawn)) NULL else drawn$bounds,
     map_scale = if (is.null(drawn)) NULL else drawn$scale,

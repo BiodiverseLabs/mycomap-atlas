@@ -233,6 +233,43 @@ test_that("a fitted map is drawn in whole blocks; its scores are those of the ma
   expect_identical(unname(with$full), unname(without$full))
 })
 
+test_that("a map fitted in whole blocks is kept when its release is finished, whether or not its metrics say it is in blocks", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("maxnet")
+  with_data_dir({
+    world <- synthetic_landscape()
+    # The pull it was fitted on, as finishing finds it: the same record set
+    # and the same points, on the ground the predictors cover.
+    occurrences <- synthetic_occurrences(c("Eastern fungus" = 60))
+    pulls <- list(list(id = "job", created_at = "", sha256 = "pull", fitted = "Eastern fungus\x1fmaxnet"))
+    read_pull <- function(store, sha256, grid) list(occurrences = occurrences, points = world$points)
+    land <- tempfile(fileext = ".tif")
+    terra::writeRaster(atlas_block_land(world$stack), land, datatype = "INT1U")
+    atlas_fit_taxon("Eastern fungus", points = world$points, stack = world$stack,
+                    fingerprint = unname(atlas_fingerprints_for(occurrences, "Eastern fungus")),
+                    layers = "synthetic", n_background = 500,
+                    buffer_km = 300, quiet = TRUE, nulls = 0, tune = FALSE,
+                    guilds = stats::setNames(character(), character()))
+    files <- atlas_model_path("Eastern fungus", "draft", c(".tif", ".di.tif", ".png"))
+    metrics_path <- atlas_model_path("Eastern fungus", "draft", ".json")
+    expect_true(all(file.exists(files)))
+    before <- vapply(files, atlas_sha256, "")
+    for (said in c(TRUE, FALSE)) {
+      metrics <- jsonlite::fromJSON(metrics_path, simplifyVector = FALSE)
+      if (!said) {
+        metrics$blocks_km <- NULL
+        atlas_write_json(metrics, metrics_path)
+      }
+      out <- atlas_block_trim_release(NULL, land, "draft", quiet = TRUE, pulls = pulls, read_pull = read_pull)
+      expect_equal(out[c("trimmed", "already", "not_found", "mismatch", "none")],
+                   list(trimmed = 0L, already = 1L, not_found = 0L, mismatch = 0L, none = 0L), info = paste("said:", said))
+      expect_true(all(file.exists(files)), info = paste("said:", said))
+      expect_identical(vapply(files[file.exists(files)], atlas_sha256, ""), before, info = paste("said:", said))
+      expect_equal(atlas_read_metrics("Eastern fungus", "draft")$blocks_km, ATLAS_BLOCK_KM, info = paste("said:", said))
+    }
+  })
+})
+
 # ---- finishing again -------------------------------------------------------
 
 # A store whose current release has maps of Taxon A and Taxon B drawn as
@@ -240,8 +277,8 @@ test_that("a fitted map is drawn in whole blocks; its scores are those of the ma
 # pull. unknown gives Taxon A a record set no pull holds; shifted draws its
 # stored map from an area 15 km off the one its sites give; holed leaves a
 # patch of covered cells in the middle of its area undrawn (the same window,
-# other cells).
-blocks_published <- function(unknown = FALSE, shifted = FALSE, holed = FALSE) {
+# other cells). fitted adds a map of Eastern fungus as a fit leaves it.
+blocks_published <- function(unknown = FALSE, shifted = FALSE, holed = FALSE, fitted = FALSE) {
   store <- fresh_store()
   boss <- machine()
   release <- on_machine(boss, {
@@ -269,6 +306,13 @@ blocks_published <- function(unknown = FALSE, shifted = FALSE, holed = FALSE) {
                             raster = basename(tif), map = basename(drawn$path), bounds = drawn$bounds,
                             built_at = "2026-10-06T00:00:00Z"),
                        sub("[.]tif$", ".json", tif))
+    }
+    if (fitted) {
+      world <- synthetic_landscape()
+      atlas_fit_taxon("Eastern fungus", points = world$points, stack = world$stack,
+                      fingerprint = "f00dfeed", layers = "synthetic", n_background = 500,
+                      buffer_km = 300, quiet = TRUE, nulls = 0, tune = FALSE,
+                      guilds = stats::setNames(character(), character()))
     }
     pull <- atlas_file_entries(file.path("occurrences", "occurrences-20260101T000000Z.tsv.gz"))
     atlas_upload_objects(store, pull)
@@ -322,6 +366,25 @@ test_that("finishing again draws every map in whole blocks of its own area, in a
   # And it is the way back: promoting it serves its own files again.
   on_machine(setup$boss, atlas_promote_release(setup$store, setup$release$id, "draft"))
   expect_equal(atlas_current_release(setup$store, "draft")$id, setup$release$id)
+})
+
+test_that("a map fitted in whole blocks stays in its finished release, beside older maps drawn again", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("maxnet")
+  setup <- blocks_published(fitted = TRUE)
+  paths <- atlas_model_relpaths("Eastern fungus", "draft", "maxnet", c(".tif", ".di.tif", ".png"))
+  sha_of <- function(release) {
+    found <- Filter(function(f) f$path %in% paths, release$files)
+    stats::setNames(vapply(found, `[[`, "", "sha256"), vapply(found, `[[`, "", "path"))[paths]
+  }
+  before <- sha_of(setup$release)
+  expect_false(anyNA(before))
+  record <- on_machine(machine(), atlas_finish_release_work(setup$store, setup$release$id, quiet = TRUE))
+  expect_equal(record$trimmed, 2L)
+  expect_length(record$not_drawn$models, 0L)
+  finished <- on_machine(setup$boss, atlas_apply_finish(setup$store, setup$release$id, quiet = TRUE))
+  expect_identical(sha_of(finished), before)
+  expect_true(entry_of(finished$index, "Eastern fungus")$map)
 })
 
 test_that("finishing on several processes draws the same maps as on one", {
@@ -405,6 +468,38 @@ test_that("a card is framed at the bounds of the map drawn in blocks, and the ca
   expect_false(isTRUE(all.equal(out$framed, published)))
   expect_setequal(names(out$list), c("release", "grid", "commit", "built_at", "files"))
   for (f in out$list$files) expect_setequal(names(f), c("path", "sha256", "bytes"))
+})
+
+test_that("a map drawn in blocks whose metrics do not say so is kept and marked; one cell out, it is taken off", {
+  skip_if_not_installed("terra")
+  for (cell_out in c(FALSE, TRUE)) {
+    setup <- blocks_published()
+    # The release's maps as a fit trims them, the first with a cell missing.
+    release <- on_machine(setup$boss, {
+      big <- terra::rast(getOption("atlas.block_land"))
+      points <- atlas_occurrence_points(atlas_read_occurrences(), "draft")
+      for (name in c("Taxon A", "Taxon B")) {
+        area <- atlas_block_area(name, points, big, 500, ATLAS_SITE_KM)
+        r <- atlas_block_trim(map_of(area, big), NULL, area, big)$suitability
+        if (cell_out && name == "Taxon A") r[which(!is.na(terra::values(r, mat = FALSE)))[[1]]] <- NA
+        terra::writeRaster(r, atlas_model_path(name, "draft", ".tif", "maxnet"), overwrite = TRUE)
+      }
+      atlas_publish_release(setup$store, quiet = TRUE)
+    })
+    out <- on_machine(machine(), {
+      record <- atlas_finish_release_work(setup$store, release$id, quiet = TRUE)
+      tif <- atlas_model_path(c("Taxon A", "Taxon B"), "draft", ".tif", "maxnet")
+      list(record = record, there = file.exists(tif), sha = vapply(tif[file.exists(tif)], atlas_sha256, ""),
+           blocks_km = atlas_read_metrics("Taxon B", "draft", "maxnet")$blocks_km)
+    })
+    sha <- stats::setNames(vapply(release$files, `[[`, "", "sha256"), vapply(release$files, `[[`, "", "path"))
+    kept <- c("models/draft/taxon-a.tif", "models/draft/taxon-b.tif")[c(!cell_out, TRUE)]
+    expect_equal(out$there, c(!cell_out, TRUE))
+    expect_identical(unname(out$sha), unname(sha[kept]))
+    expect_equal(out$blocks_km, ATLAS_BLOCK_KM)
+    expect_equal(out$record$trimmed, 0L)
+    expect_equal(out$record$not_drawn$mismatch, as.integer(cell_out))
+  }
 })
 
 test_that("a map already drawn in blocks is left as it is when finished again", {

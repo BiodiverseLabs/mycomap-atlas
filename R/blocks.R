@@ -144,6 +144,19 @@ atlas_block_area_matches <- function(map, area, land) {
   identical(expected, drawn)
 }
 
+#' Whether a stored map is what its area gives once drawn in whole blocks: the
+#' covered cells inside the area, trimmed as a fit trims them, on the same
+#' window and the same cells. True of a fitted map whose metrics do not say it
+#' is drawn in blocks.
+atlas_block_area_gives_trimmed <- function(map, area, land, block_km = ATLAS_BLOCK_KM) {
+  window <- terra::crop(land, terra::ext(area))
+  expected <- terra::mask(window, area)
+  terra::values(expected) <- ifelse(terra::values(expected, mat = FALSE) %in% c(TRUE, 1), 1, NA_real_)
+  trimmed <- atlas_block_apply(expected, atlas_block_keep(expected, area, block_km))
+  if (is.null(trimmed) || !terra::compareGeom(trimmed, map, stopOnError = FALSE)) return(FALSE)
+  identical(!is.na(terra::values(trimmed, mat = FALSE)), !is.na(terra::values(map[[1]], mat = FALSE)))
+}
+
 # ---- maps already stored --------------------------------------------------
 
 #' Take a stored map off: its raster, index and picture removed and its
@@ -165,9 +178,11 @@ atlas_block_withdraw_stored <- function(raster_path, block_km = ATLAS_BLOCK_KM) 
 #' (atlas_redraw_map, which records the new bounds), its md5 updated, and its
 #' counts by state cleared so the next count redoes them from the trimmed
 #' map. The area must first give exactly the map as stored
-#' (atlas_block_area_matches). Returns "already" (drawn in blocks of this
-#' size before), "mismatch" (left as it is, for the caller), "none" (no kept
-#' block holds a drawn cell: taken off) or "trimmed".
+#' (atlas_block_area_matches), or exactly the map as a fit trims it
+#' (atlas_block_area_gives_trimmed), which is then only marked. Returns
+#' "already" (drawn in blocks of this size before), "mismatch" (left as it
+#' is, for the caller), "none" (no kept block holds a drawn cell: taken off)
+#' or "trimmed".
 atlas_block_trim_stored <- function(raster_path, area, land, block_km = ATLAS_BLOCK_KM) {
   metrics_path <- sub("[.]tif$", ".json", raster_path)
   metrics <- if (file.exists(metrics_path)) jsonlite::fromJSON(metrics_path, simplifyVector = FALSE)
@@ -176,7 +191,13 @@ atlas_block_trim_stored <- function(raster_path, area, land, block_km = ATLAS_BL
   }
   index_path <- sub("[.]tif$", ".di.tif", raster_path)
   map <- terra::rast(raster_path)
-  if (is.null(area) || !atlas_block_area_matches(map, area, land)) return("mismatch")
+  if (is.null(area)) return("mismatch")
+  if (!atlas_block_area_matches(map, area, land)) {
+    if (!is.list(metrics) || !atlas_block_area_gives_trimmed(map, area, land, block_km)) return("mismatch")
+    metrics$blocks_km <- block_km
+    atlas_write_json(metrics, metrics_path)
+    return("already")
+  }
   index <- if (file.exists(index_path)) terra::rast(index_path)
   trimmed <- atlas_block_trim(map, index, area, land, block_km)
   if (is.null(trimmed$suitability)) {
@@ -367,7 +388,7 @@ atlas_block_trim_release <- function(store, land_path, grid = "draft", index = l
     not_drawn[[length(not_drawn) + 1L]] <- list(path = pending[[i]]$path, taxon = pending[[i]]$taxon,
                                                 algorithm = pending[[i]]$algorithm, reason = status[[i]])
   }
-  out <- list(trimmed = sum(status == "trimmed"), already = all_maps - length(pending),
+  out <- list(trimmed = sum(status == "trimmed"), already = all_maps - length(pending) + sum(status == "already"),
               not_found = sum(status == "not found"), mismatch = sum(status == "mismatch"),
               none = sum(status == "none"), not_drawn = not_drawn)
   say("drawn in whole ", ATLAS_BLOCK_KM, " km blocks: ", out$trimmed, " of ", all_maps, " maps (",
