@@ -48,6 +48,7 @@ import {
   type Ensemble,
   type Model,
 } from "@/lib/api";
+import { getElsewhere } from "@/lib/elsewhere";
 import { signInHere, useMe } from "@/lib/session";
 import { usePageMeta } from "@/lib/usePageMeta";
 import { formatNumber, formatWhen } from "@/lib/utils";
@@ -817,6 +818,13 @@ export default function Taxon() {
   }, [name, resolution.data, navigate]);
   const reachedFrom = reachedFromNote(name, search);
   const cells = useQuery({ queryKey: ["cells", name], queryFn: () => getCells(name) });
+  // The page never waits for this: its links appear when mycomap.org answers.
+  const elsewhere = useQuery({
+    queryKey: ["elsewhere", name],
+    queryFn: () => getElsewhere(name),
+    staleTime: 60 * 60 * 1000,
+    retry: 0,
+  });
   const fits = useQueries({
     queries: ALGORITHMS.map((algorithm) => ({
       queryKey: ["model", name, algorithm],
@@ -955,6 +963,16 @@ export default function Taxon() {
           >
             On mycomap.org <ArrowUpRight className="h-3.5 w-3.5" />
           </a>
+          {elsewhere.data?.library && (
+            <a href={elsewhere.data.library} className="inline-flex items-center gap-1 hover:text-myco-green">
+              Original description in Library <ArrowUpRight className="h-3.5 w-3.5" />
+            </a>
+          )}
+          {elsewhere.data?.dataMine && (
+            <a href={elsewhere.data.dataMine} className="inline-flex items-center gap-1 hover:text-myco-green">
+              DNA finds in DataMine <ArrowUpRight className="h-3.5 w-3.5" />
+            </a>
+          )}
           <a href="#where" className="inline-flex items-center gap-1 hover:text-myco-green">
             Where it occurs <ArrowDown className="h-3.5 w-3.5" />
           </a>

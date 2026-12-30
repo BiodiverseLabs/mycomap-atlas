@@ -21,7 +21,7 @@ export default function Privacy() {
   usePageMeta({
     title: "Privacy",
     description:
-      "What a visit to MycoMap Atlas leaves behind: no analytics, a cookie only if you sign in, and what Cloudflare and Stadia Maps see.",
+      "What a visit to MycoMap Atlas leaves behind: no analytics, a cookie only if you sign in, and what Cloudflare, Stadia Maps and mycomap.org see.",
   });
   return (
     <>
@@ -86,6 +86,11 @@ export default function Privacy() {
               <strong>Signing in</strong> takes you to mycomap.org and back; mycomap.org&rsquo;s
               own terms apply while you are there. Links to GitHub, mycomap.org and the data
               sources are ordinary links: nothing is sent to them unless you follow one.
+            </li>
+            <li>
+              <strong>A species&rsquo; page asks mycomap.org</strong> which of MycoMap&rsquo;s
+              other sites have a page for it. Your browser sends the species&rsquo; name and no
+              cookie, so mycomap.org sees your address and that name.
             </li>
           </ul>
         </section>

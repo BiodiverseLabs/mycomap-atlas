@@ -352,6 +352,10 @@ changed and what it means for you.
 
 ### The site
 
+- **A species' page links to its original description in MycoMap Library and to
+  its DNA finds in DataMine**, when it has them. mycomap.org says which exist;
+  the page does not wait for the answer, and the links use nothing of either
+  site in the maps.
 - **Shared links show Atlas's own card.** Facebook, X, iMessage, Slack and
   other apps used to show the MycoMap logo and one generic line for every
   page. Every page now shows a large card: the site's name, "habitat maps for
